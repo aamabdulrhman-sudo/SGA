@@ -10,10 +10,9 @@ services:
       - JWT_SECRET=${JWT_SECRET:-sga-change-me-in-production-9f2c8d4a}
       # ملاحظة: لا تفعّل DEMO_MODE في الإنتاج — يجعل رمز التحقق 1234 مقبولاً للجميع
       - NODE_ENV=production
-      # البث الداخلي (كاميرا ومايك داخل الموقع) — يجب أن تطابق مفاتيح livekit.yaml
+      # البث والاجتماعات الأون لاين داخل المنصة (WebRTC / LiveKit)
       - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-sga-live-key-2026}
       - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-sga-live-secret-change-me-7f3b9e}
-      # عنوان خادم البث من داخل شبكة الـ Docker
       - LIVEKIT_INTERNAL_URL=http://livekit:7880
       # عنوان خادم البث من المتصفح — ضعه مثل ws://<server-ip>:7880 أو wss عبر نطاقك
       # إن تُرك فارغاً يُستنتج تلقائياً: ws://<اسم النطاق أو IP الذي تفتح به الموقع>:7880
@@ -28,9 +27,20 @@ services:
     image: livekit/livekit-server:latest
     container_name: sga-livekit
     restart: unless-stopped
-    command: --config /etc/livekit.yaml
-    volumes:
-      - ./livekit.yaml:/etc/livekit.yaml:ro
+    environment:
+      # تمرير إعدادات LiveKit مباشرة عبر متغير البيئة (يعمل في Portainer وDocker دون الحاجة لربط ملف خارجي)
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        bind_addresses:
+          - "0.0.0.0"
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50200
+          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-false}
+        keys:
+          ${LIVEKIT_API_KEY:-sga-live-key-2026}: ${LIVEKIT_API_SECRET:-sga-live-secret-change-me-7f3b9e}
     ports:
       - "7880:7880"                      # WebSocket — إشارات الاتصال للمتصفح
       - "7881:7881"                      # TCP fallback للـ WebRTC
