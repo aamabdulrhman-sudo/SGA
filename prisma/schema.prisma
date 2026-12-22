@@ -264,6 +264,7 @@ model User {
   minutesSignatures       MinutesSignature[]
   sentMessages            InternalMessage[]          @relation("SentMessages")
   receivedMessages        InternalMessageRecipient[]
+  profileSignSessions     ProfileSignatureSession[]
 
   @@index([companyId])
   @@unique([companyId, nationalId])
@@ -340,6 +341,21 @@ model SignatureSession {
 
   @@index([signatureId])
   @@index([companyId])
+}
+
+// جلسة مؤقتة عبر QR Code بالجوال لحفظ توقيع المستخدم في ملفه الخاص
+model ProfileSignatureSession {
+  id          String    @id @default(cuid())
+  token       String    @unique
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId   String?
+  status      String    @default("PENDING") // PENDING | COMPLETED | EXPIRED
+  expiresAt   DateTime
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
 }
 
 // المراسلات الداخلية المعزولة بين حسابات نفس الشركة (فردية أو على مستوى المجموعة)

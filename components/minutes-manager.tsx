@@ -69,8 +69,8 @@ export default function MinutesManager({
   const [customRole, setCustomRole] = useState("");
   const [customNid, setCustomNid] = useState("");
 
-  // Signing modes: SAVED (one-click) | TOUCH (screen/canvas) | QR (mobile phone)
-  const [signMode, setSignMode] = useState<"SAVED" | "TOUCH" | "QR">("TOUCH");
+  // Signing modes: SAVED (one-click) | QR (mobile phone) | TOUCH (screen/canvas)
+  const [signMode, setSignMode] = useState<"SAVED" | "TOUCH" | "QR">("QR");
   const [sigVal, setSigVal] = useState<SignatureValue | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [declineMode, setDeclineMode] = useState(false);
@@ -93,7 +93,11 @@ export default function MinutesManager({
     const json = await res.json();
     setData(json);
     if (json.savedSignatureUrl) {
-      setSignMode((prev) => (prev === "TOUCH" ? "SAVED" : prev));
+      setSignMode("SAVED");
+    } else if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+      setSignMode("TOUCH");
+    } else {
+      setSignMode("QR");
     }
     if (json.minutes) {
       setReferenceNumber(json.minutes.referenceNumber || "");
@@ -158,7 +162,7 @@ export default function MinutesManager({
     }
   }
 
-  async function generateQrSession() {
+  const generateQrSession = useCallback(async () => {
     if (!data?.minutes?.id) return;
     setBusy(true);
     setMsg(null);
@@ -185,7 +189,20 @@ export default function MinutesManager({
     } finally {
       setBusy(false);
     }
-  }
+  }, [data?.minutes?.id]);
+
+  // توليد رمز QR تلقائياً عند فتح تبويب QR لموقّع بانتظار التوقيع
+  useEffect(() => {
+    if (
+      signMode === "QR" &&
+      !qrSession &&
+      data?.minutes?.status === "PENDING_SIGNATURES" &&
+      data?.mySignature &&
+      data.mySignature.status !== "SIGNED"
+    ) {
+      generateQrSession();
+    }
+  }, [signMode, qrSession, data?.minutes?.status, data?.mySignature, generateQrSession]);
 
   async function submitSignature(decision: "SIGN" | "DECLINE", modeOverride?: "SAVED" | "TOUCH") {
     if (!data?.minutes?.id) return;

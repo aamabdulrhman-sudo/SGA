@@ -14,9 +14,11 @@ export type SignatureValue = {
 export default function SignaturePad({
   defaultSignerName,
   onChange,
+  drawOnly = false,
 }: {
   defaultSignerName: string;
   onChange: (val: SignatureValue | null) => void;
+  drawOnly?: boolean;
 }) {
   const [mode, setMode] = useState<"DRAWN" | "TYPED">("DRAWN");
   const [typed, setTyped] = useState(defaultSignerName);
@@ -91,26 +93,28 @@ export default function SignaturePad({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1">
-        <button
-          type="button"
-          onClick={() => setMode("DRAWN")}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-bold transition cursor-pointer ${
-            mode === "DRAWN" ? "bg-white shadow text-emerald-700" : "text-slate-500"
-          }`}
-        >
-          <PenTool className="h-3.5 w-3.5" /> رسم التوقيع (يدوي)
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("TYPED")}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-bold transition cursor-pointer ${
-            mode === "TYPED" ? "bg-white shadow text-emerald-700" : "text-slate-500"
-          }`}
-        >
-          <Type className="h-3.5 w-3.5" /> توقيع نصي معتمد
-        </button>
-      </div>
+      {!drawOnly && (
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1">
+          <button
+            type="button"
+            onClick={() => setMode("DRAWN")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-bold transition cursor-pointer ${
+              mode === "DRAWN" ? "bg-white shadow text-emerald-700" : "text-slate-500"
+            }`}
+          >
+            <PenTool className="h-3.5 w-3.5" /> رسم التوقيع (يدوي)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("TYPED")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-bold transition cursor-pointer ${
+              mode === "TYPED" ? "bg-white shadow text-emerald-700" : "text-slate-500"
+            }`}
+          >
+            <Type className="h-3.5 w-3.5" /> توقيع نصي معتمد
+          </button>
+        </div>
+      )}
 
       {mode === "DRAWN" ? (
         <div className="space-y-2">
