@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, logAudit } from "@/lib/auth";
+import { getSession, canAccessCompany, logAudit } from "@/lib/auth";
 
-/** Shareholder submits a new proxy delegation request */
+/** Shareholder submits a new proxy delegation request (OTP shareholder or logged-in company shareholder) */
 export async function POST(req: NextRequest) {
   const session = await getSession();
-  if (!session || session.role !== "SHAREHOLDER" || !session.shareholderId) {
+  if (!session) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
 
-  const { proxyName, proxyNationalId, proxyMobile, proxyEmail, documentUrl } = await req.json();
+  const { proxyName, proxyNationalId, proxyMobile, proxyEmail, documentUrl, assemblyId } =
+    await req.json();
 
   if (!proxyName?.trim() || !proxyNationalId?.trim()) {
     return NextResponse.json({ error: "اسم المفوض ورقم هويته مطلوبان" }, { status: 400 });
@@ -18,11 +19,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "رقم الهوية يجب أن يكون 10 أرقام" }, { status: 400 });
   }
 
-  const shareholder = await prisma.shareholder.findUnique({
-    where: { id: session.shareholderId },
-    include: { assembly: true },
-  });
-  if (!shareholder) return NextResponse.json({ error: "حساب غير موجود" }, { status: 404 });
+  let shareholder = null;
+  if (session.role === "SHAREHOLDER" && session.shareholderId) {
+    shareholder = await prisma.shareholder.findUnique({
+      where: { id: session.shareholderId },
+      include: { assembly: true },
+    });
+  } else if (assemblyId && session.companyId) {
+    shareholder = await prisma.shareholder.findFirst({
+      where: {
+        assemblyId,
+        assembly: { companyId: session.companyId },
+        OR: [
+          ...(session.userId ? [{ userId: session.userId }] : []),
+          { nationalId: session.identifier },
+        ],
+      },
+      include: { assembly: true },
+    });
+  }
+
+  if (!shareholder || !canAccessCompany(session, shareholder.assembly.companyId)) {
+    return NextResponse.json({ error: "حساب المساهم غير موجود في هذه الجمعية" }, { status: 404 });
+  }
   if (shareholder.assembly.status !== "ACTIVE") {
     return NextResponse.json({ error: "الجمعية غير نشطة" }, { status: 400 });
   }
@@ -57,29 +76,37 @@ export async function POST(req: NextRequest) {
   await logAudit(
     shareholder.assemblyId,
     shareholder.name,
-    "SHAREHOLDER",
+    session.role,
     "طلب توكيل جديد",
-    `تعيين: ${proxyName} (هوية: ${proxyNationalId}) — بانتظار اعتماد أمين السر`
+    `تعيين: ${proxyName} (هوية: ${proxyNationalId}) — بانتظار اعتماد أمين السر`,
+    undefined,
+    shareholder.assembly.companyId
   );
 
   return NextResponse.json({ ok: true, proxyId: proxy.id });
 }
 
-/** Shareholder revokes their own proxy (only while PENDING or before voting opens usage) */
+/** Shareholder revokes their own proxy */
 export async function DELETE(req: NextRequest) {
   const session = await getSession();
-  if (!session || session.role !== "SHAREHOLDER" || !session.shareholderId) {
+  if (!session) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
   const { proxyId } = await req.json();
-  const proxy = await prisma.proxy.findFirst({
-    where: {
-      id: proxyId,
-      shareholderId: session.shareholderId,
-      status: { in: ["PENDING", "APPROVED"] },
-    },
+  const proxy = await prisma.proxy.findUnique({
+    where: { id: proxyId },
+    include: { shareholder: true, assembly: true },
   });
-  if (!proxy) return NextResponse.json({ error: "طلب غير موجود أو غير قابل للإلغاء" }, { status: 404 });
+  if (!proxy || !["PENDING", "APPROVED"].includes(proxy.status)) {
+    return NextResponse.json({ error: "طلب غير موجود أو غير قابل للإلغاء" }, { status: 404 });
+  }
+
+  const isOwner =
+    (session.role === "SHAREHOLDER" && proxy.shareholderId === session.shareholderId) ||
+    (canAccessCompany(session, proxy.assembly.companyId) &&
+      (proxy.shareholder.userId === session.userId || proxy.shareholder.nationalId === session.identifier));
+
+  if (!isOwner) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
 
   await prisma.proxy.update({
     where: { id: proxy.id },
@@ -89,9 +116,11 @@ export async function DELETE(req: NextRequest) {
   await logAudit(
     proxy.assemblyId,
     session.name,
-    "SHAREHOLDER",
+    session.role,
     "إلغاء توكيل",
-    `إلغاء وكالة: ${proxy.proxyName} (هوية: ${proxy.proxyNationalId})`
+    `إلغاء وكالة: ${proxy.proxyName} (هوية: ${proxy.proxyNationalId})`,
+    undefined,
+    proxy.assembly.companyId
   );
 
   return NextResponse.json({ ok: true });

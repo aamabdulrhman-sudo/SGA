@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAssemblyState } from "@/lib/use-assembly-state";
 import { QuorumMeter } from "@/components/quorum-meter";
 import { Button } from "@/components/ui/button";
@@ -12,58 +13,80 @@ import { Dialog } from "@/components/ui/dialog";
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from "@/components/ui/table";
-import { STATUS_LABEL, CHOICE_LABEL, ASSEMBLY_TYPE_LABEL, formatDateAr, formatWeight, ROLE_LABEL } from "@/lib/utils";
+import { STATUS_LABEL, ASSEMBLY_TYPE_LABEL, formatDateAr, formatWeight, ROLE_LABEL } from "@/lib/utils";
 import LogoAvatar from "@/components/logo-avatar";
-import LiveStream from "@/components/live-stream";
-import LiveChat from "@/components/live-chat";
-import LiveStudio from "@/components/live-studio";
-import { useEffect } from "react";
+import LogoutButton from "@/components/logout-button";
+import OnlineMeetingRoom from "@/components/online-meeting-room";
+import MinutesManager from "@/components/minutes-manager";
+import DocumentVault from "@/components/document-vault";
 import {
-  Gauge, Radio, PlayCircle, Lock, Upload, FileSpreadsheet, Printer, History,
-  CheckCircle2, XCircle, Clock, Download, Activity, Users, FileText, Building,
-  RefreshCw, ArrowRight, Scale, MessageSquare, MonitorPlay,
+  Gauge,
+  Radio,
+  PlayCircle,
+  Lock,
+  FileSpreadsheet,
+  Printer,
+  History,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Download,
+  Activity,
+  Users,
+  FileText,
+  Building,
+  RefreshCw,
+  ArrowRight,
+  Scale,
+  Video,
+  FileSignature,
+  FolderLock,
 } from "lucide-react";
 
 const TABS = [
   { key: "overview", label: "غرفة التحكم", icon: Gauge },
-  { key: "studio", label: "استوديو البث", icon: MonitorPlay },
+  { key: "studio", label: "الاجتماع الأون لاين", icon: Video },
   { key: "agenda", label: "بنود التصويت", icon: FileText },
-  { key: "chat", label: "دردشة الاستفسارات", icon: MessageSquare },
-  { key: "proxies", label: "اعتماد التوكيلات", icon: History },
-  { key: "shareholders", label: "سجل المساهمين", icon: Users },
+  { key: "minutes", label: "المحضر والتوقيعات", icon: FileSignature },
+  { key: "proxies", label: "التوكيلات", icon: History },
+  { key: "shareholders", label: "الحضور والمصوتون", icon: Users },
+  { key: "documents", label: "مستندات الاجتماع", icon: FolderLock },
   { key: "audit", label: "سجل التدقيق", icon: Activity },
 ];
 
 export default function SecretaryRoom({
   assemblyId,
+  companyId,
   companyName,
   companySlug,
   logoUrl,
   themeColor,
+  isPlatformManager = false,
 }: {
   assemblyId: string;
+  companyId: string;
   companyName: string;
   companySlug?: string | null;
   logoUrl?: string | null;
   themeColor?: string | null;
+  isPlatformManager?: boolean;
 }) {
+  const searchParams = useSearchParams();
   const { state, refresh } = useAssemblyState(assemblyId);
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState(searchParams.get("tab") || "overview");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [rejecting, setRejecting] = useState<any>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [addItemOpen, setAddItemOpen] = useState(false);
+  const [newItemType, setNewItemType] = useState("STANDARD");
   const [streamUrl, setStreamUrl] = useState<string>("");
-  const [livekitEnabledClient, setLivekitEnabledClient] = useState<boolean | null>(null);
   const slug = companySlug || state?.assembly?.company?.slug || "";
 
   useEffect(() => {
-    fetch(`/api/livekit/status?assemblyId=${assemblyId}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setLivekitEnabledClient(d?.enabled ?? false))
-      .catch(() => setLivekitEnabledClient(false));
-  }, [assemblyId]);
+    const qTab = searchParams.get("tab");
+    if (qTab) setTab(qTab);
+  }, [searchParams]);
 
   async function call(url: string, method: string, body: unknown, successText?: string) {
     setBusy(true);
@@ -81,32 +104,12 @@ export default function SecretaryRoom({
           (data.quorum
             ? `تم فتح التصويت — النصاب المطلوب: ${data.quorum.required}% — النصاب الفعلي: ${Number(data.quorum.actual).toFixed(1)}% ${data.quorum.met ? "(مكتمل ✓)" : "(غير مكتمل ✗)"}`
             : data.added !== undefined
-            ? `تمت المزامنة — أُضيف ${data.added} مساهم من سجل الشركة (إجمالي الجمعية الآن: ${data.assemblyTotal})`
+            ? `تمت المزامنة — أُضيف ${data.added} مشارك من سجلات الشركة (الإجمالي الآن: ${data.assemblyTotal})`
             : successText || "تمت العملية بنجاح");
         setMsg({ ok: true, text });
+      } else {
+        setMsg({ ok: false, text: data.error || "حدث خطأ" });
       }
-      else setMsg({ ok: false, text: data.error || "حدث خطأ" });
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function importExcel(file: File) {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("assemblyId", assemblyId);
-      const res = await fetch("/api/shareholders", { method: "PUT", body: fd });
-      const data = await res.json();
-      if (res.ok) {
-        setMsg({
-          ok: true,
-          text: `تم استيراد ${data.imported} مساهم${data.errors?.length ? ` — تحذيرات: ${data.errors.join(" | ")}` : ""}`,
-        });
-      } else setMsg({ ok: false, text: data.error || "فشل الاستيراد" });
       await refresh();
     } finally {
       setBusy(false);
@@ -117,9 +120,11 @@ export default function SecretaryRoom({
     return <div className="min-h-screen flex items-center justify-center text-slate-500">جارٍ فتح غرفة التحكم...</div>;
   }
 
-  const { assembly, quorum, agenda, shareholders, proxies, auditLogs } = state;
+  const { assembly, quorum, agenda, shareholders, proxies, auditLogs, minutesSummary } = state;
   const pendingProxies = (proxies || []).filter((p: any) => p.status === "PENDING");
   const currentStream = streamUrl || assembly.streamUrl || "";
+  const pendingMySig =
+    minutesSummary?.mySignatureStatus === "PENDING" && minutesSummary?.status === "PENDING_SIGNATURES";
 
   return (
     <main className="min-h-screen bg-slate-100 pb-20">
@@ -134,46 +139,43 @@ export default function SecretaryRoom({
                   غرفة التحكم المباشر — {companyName}
                 </div>
                 <h1 className="font-extrabold text-lg">{assembly.title}</h1>
-                <div className="flex items-center gap-3 mt-1.5">
+                <div className="flex flex-wrap items-center gap-3 mt-1.5">
                   <div className="flex items-center gap-2">
-                    <Badge className="bg-emerald-600">{ASSEMBLY_TYPE_LABEL[assembly.type]}</Badge>
+                    <Badge className="bg-emerald-600">{ASSEMBLY_TYPE_LABEL[assembly.type] || assembly.type}</Badge>
                     <span className="text-xs text-slate-300">{formatDateAr(assembly.scheduledAt)}</span>
                     <Badge variant={assembly.status === "ACTIVE" ? "success" : "muted"}>
-                      {STATUS_LABEL[assembly.status]}
+                      {STATUS_LABEL[assembly.status] || assembly.status}
                     </Badge>
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     {slug && (
                       <a href={`/c/${slug}`} className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-bold">
-                        <ArrowRight className="h-3 w-3" /> لوحة الشركة
+                        <ArrowRight className="h-3 w-3" /> بوابة الشركة
                       </a>
                     )}
-                    <a href="/admin" className="flex items-center gap-1 text-slate-400 hover:text-white font-bold">
-                      <ArrowRight className="h-3 w-3" /> اللوحة المركزية
-                    </a>
+                    {isPlatformManager && (
+                      <a href="/admin" className="flex items-center gap-1 text-slate-400 hover:text-white font-bold">
+                        <ArrowRight className="h-3 w-3" /> لوحة المنصة
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2 items-center">
               {assembly.status !== "ACTIVE" && (
-                <Button size="sm" variant="emerald" disabled={busy} onClick={() => call("/api/assembly", "PATCH", { assemblyId, status: "ACTIVE" }, "تم تنشيط الجمعية")}>
-                  <PlayCircle className="h-4 w-4" /> تنشيط الجمعية
+                <Button size="sm" variant="emerald" disabled={busy} onClick={() => call("/api/assembly", "PATCH", { assemblyId, status: "ACTIVE" }, "تم تنشيط الاجتماع")}>
+                  <PlayCircle className="h-4 w-4" /> تنشيط الاجتماع
                 </Button>
               )}
               {assembly.status === "ACTIVE" && (
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => call("/api/assembly", "PATCH", { assemblyId, status: "CLOSED" }, "تم إغلاق الجمعية")}>
-                  <Lock className="h-4 w-4" /> إغلاق الجمعية
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => call("/api/assembly", "PATCH", { assemblyId, status: "CLOSED" }, "تم إغلاق الاجتماع")}>
+                  <Lock className="h-4 w-4" /> إغلاق الاجتماع
                 </Button>
               )}
               <a href={`/api/export/attendance?assemblyId=${assemblyId}`} download>
                 <Button size="sm" variant="outline" className="bg-transparent text-white border-white/30 hover:bg-white/10">
-                  <FileSpreadsheet className="h-4 w-4" /> كشف الحضور Excel
-                </Button>
-              </a>
-              <a href={`/print/shareholders/${assemblyId}`} target="_blank">
-                <Button size="sm" variant="outline" className="bg-transparent text-white border-white/30 hover:bg-white/10">
-                  <Printer className="h-4 w-4" /> كشف المساهمين PDF
+                  <FileSpreadsheet className="h-4 w-4" /> الحضور Excel
                 </Button>
               </a>
               <a href={`/api/export/results?assemblyId=${assemblyId}`} download>
@@ -183,20 +185,21 @@ export default function SecretaryRoom({
               </a>
               <a href={`/print/minutes/${assemblyId}`} target="_blank">
                 <Button size="sm" variant="outline" className="bg-transparent text-white border-white/30 hover:bg-white/10">
-                  <Printer className="h-4 w-4" /> محضر رسمي PDF
+                  <Printer className="h-4 w-4" /> المحضر PDF
                 </Button>
               </a>
               <a href={`/print/audit/${assemblyId}`} target="_blank">
                 <Button size="sm" variant="outline" className="bg-transparent text-white border-white/30 hover:bg-white/10">
-                  <History className="h-4 w-4" /> سجل التدقيق PDF
+                  <History className="h-4 w-4" /> التدقيق PDF
                 </Button>
               </a>
+              <LogoutButton />
             </div>
           </div>
         </div>
       </header>
 
-      {/* Tabs */}
+      {/* التبويبات */}
       <div className="bg-white border-b border-slate-200 sticky top-0 z-40 no-print">
         <div className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto">
           {TABS.map((t) => (
@@ -212,6 +215,11 @@ export default function SecretaryRoom({
               {t.key === "proxies" && pendingProxies.length > 0 && (
                 <span className="bg-red-600 text-white rounded-full text-[10px] px-1.5 py-0.5 leading-none">
                   {pendingProxies.length}
+                </span>
+              )}
+              {t.key === "minutes" && pendingMySig && (
+                <span className="bg-amber-600 text-white rounded-full text-[10px] px-1.5 py-0.5 leading-none animate-pulse">
+                  توقيعك
                 </span>
               )}
             </button>
@@ -235,50 +243,89 @@ export default function SecretaryRoom({
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Building className="h-5 w-5 text-emerald-600" />
-                  إعدادات البث المباشر
+                  إعدادات الاجتماع الأون لاين والبث
                 </CardTitle>
                 <CardDescription>
-                  الصق أي رابط — يوتيوب أو زوم أو مايكروسوفت تيمز أو أي رابط بث — ويُعرض تلقائياً بالصيغة المناسبة
+                  التحكم بنمط الاجتماع التفاعلي داخل المنصة أو إضافة رابط خارجي (Zoom / Teams / YouTube)
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <Input
-                  dir="ltr"
-                  placeholder="https://youtube.com/watch?v=... أو https://zoom.us/j/... أو https://teams.live.com/meet/..."
-                  value={currentStream}
-                  onChange={(e) => setStreamUrl(e.target.value)}
-                />
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => call("/api/assembly", "PATCH", { assemblyId, streamUrl: currentStream }, "تم تحديث رابط البث")}
-                >
-                  حفظ رابط البث
-                </Button>
-                {assembly.streamUrl && <LiveStream streamUrl={assembly.streamUrl} />}
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    size="sm"
+                    variant={assembly.meetingMode === "INTERACTIVE" ? "emerald" : "outline"}
+                    disabled={busy}
+                    onClick={() =>
+                      call("/api/assembly", "PATCH", { assemblyId, meetingMode: "INTERACTIVE", internalLive: true }, "تم التبديل إلى وضع الاجتماع التفاعلي (صوت وصورة للجميع)")
+                    }
+                  >
+                    اجتماع تفاعلي أون لاين
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={assembly.meetingMode === "BROADCAST" ? "emerald" : "outline"}
+                    disabled={busy}
+                    onClick={() =>
+                      call("/api/assembly", "PATCH", { assemblyId, meetingMode: "BROADCAST", internalLive: true }, "تم التبديل إلى وضع البث المباشر")
+                    }
+                  >
+                    وضع البث المباشر
+                  </Button>
+                </div>
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <Label>رابط بث / اجتماع خارجي إضافي (اختياري)</Label>
+                  <Input
+                    dir="ltr"
+                    placeholder="https://zoom.us/j/... أو https://teams.live.com/... أو https://youtube.com/..."
+                    value={currentStream}
+                    onChange={(e) => setStreamUrl(e.target.value)}
+                  />
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => call("/api/assembly", "PATCH", { assemblyId, streamUrl: currentStream }, "تم تحديث رابط الاجتماع الخارجي")}
+                    >
+                      حفظ الرابط
+                    </Button>
+                    <Button size="sm" variant="emerald" onClick={() => setTab("studio")}>
+                      <Video className="h-4 w-4" /> دخول قاعة الاجتماع الأون لاين
+                    </Button>
+                  </div>
+                </div>
               </CardContent>
             </Card>
 
-            {/* دردشة استفسارات المساهمين داخل البث */}
-            <div className="lg:col-span-2">
-              <LiveChat
-                assemblyId={assemblyId}
-                viewerRole={state.viewer?.role || "SECRETARY"}
-                viewerName={state.viewer?.name || ""}
-                title="دردشة البث — استفسارات المساهمين وردود أمين السر"
-              />
-            </div>
+            {/* بطاقة سريعة لحالة المحضر والتوقيعات */}
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <FileSignature className="h-5 w-5 text-emerald-600" />
+                      المحضر والتوقيعات الإلكترونية
+                    </CardTitle>
+                    <CardDescription>
+                      {minutesSummary
+                        ? `الحالة: ${STATUS_LABEL[minutesSummary.status]} — التوقيعات المكتملة: ${minutesSummary.signedCount} من ${minutesSummary.totalSigners}`
+                        : "لم يُعد المحضر بعد — يمكنك توليده تلقائياً من نتائج التصويت وإرساله لأطراف التوقيع"}
+                    </CardDescription>
+                  </div>
+                  <Button size="sm" variant="emerald" onClick={() => setTab("minutes")}>
+                    إدارة المحضر والتوقيعات
+                  </Button>
+                </div>
+              </CardHeader>
+            </Card>
 
-            {/* Live snapshot of open items */}
+            {/* ملخص البنود المفتوحة/المغلقة */}
             {agenda.filter((i: any) => i.status === "OPEN" || i.status === "CLOSED").map((item: any) => (
               <Card key={item.id}>
                 <CardHeader>
                   <div className="flex justify-between items-center">
-                    <CardTitle className="text-base">
-                      البند {item.orderIndex}: {item.title}
-                    </CardTitle>
+                    <CardTitle className="text-base">البند {item.orderIndex}: {item.title}</CardTitle>
                     <Badge variant={item.status === "OPEN" ? "success" : "muted"}>
-                      {item.status === "OPEN" ? "التصويت مفتوح الآن" : "مغلق"}
+                      {item.status === "OPEN" ? "مفتوح للتصويت" : "مغلق"}
                     </Badge>
                   </div>
                 </CardHeader>
@@ -315,79 +362,25 @@ export default function SecretaryRoom({
           </div>
         )}
 
-        {tab === "chat" && (
-          <div className="grid lg:grid-cols-2 gap-5">
-            <LiveChat
-              assemblyId={assemblyId}
-              viewerRole={state.viewer?.role || "SECRETARY"}
-              viewerName={state.viewer?.name || ""}
-              title="دردشة البث — استفسارات المساهمين وردود أمين السر"
-              className="h-[70vh]"
-            />
-            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-900 leading-6 space-y-2 h-fit">
-              <div className="font-extrabold flex items-center gap-2">
-                <MessageSquare className="h-4 w-4" /> إرشادات دردشة الاستفسارات
-              </div>
-              <p>• كل استفسار يرسله المساهم أو المفوض يظهر هنا لحظياً مع اسمه ودوره.</p>
-              <p>• ردودك تظهر مميزة بلون أخضر مع شعار فريق العمل لدى جميع الحضور.</p>
-              <p>• الدردشة مرتبطة بجمعية واحدة ولا ترى الحضور إلا رسائل جمعيتهم.</p>
-              <p>• يمكن للحضور متابعة التصويت والبث والدردشة من نفس الصفحة أثناء الاجتماع.</p>
-            </div>
-          </div>
-        )}
-
+        {/* تبويب 2: قاعة الاجتماع الأون لاين */}
         {tab === "studio" && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="rounded-xl bg-blue-50 border border-blue-200 p-3.5 text-sm text-blue-900 leading-6 flex-1 min-w-72">
-                <MonitorPlay className="inline h-4 w-4 ml-1" />
-                بث من داخل المنصة بكاميرا ومايك جهازك مباشرة (WebRTC) — بدون زوم أو تطبيقات خارجية.
-                {assembly.internalLive
-                  ? " البث الداخلي مفعّل ويظهر لمساهمي الجمعية في صفحتهم الآن."
-                  : " فعّل البث الداخلي ليظهر لملّاك الأسهم في صفحاتهم."}
-              </div>
-              <Button
-                variant={assembly.internalLive ? "destructive" : "emerald"}
-                disabled={busy || livekitEnabledClient === false}
-                onClick={() =>
-                  call(
-                    "/api/assembly",
-                    "PATCH",
-                    { assemblyId, internalLive: !assembly.internalLive },
-                    assembly.internalLive ? "تم تعطيل البث الداخلي" : "تم تفعيل البث الداخلي — يظهر الآن للمساهمين"
-                  )
-                }
-              >
-                {assembly.internalLive ? "تعطيل البث الداخلي" : "تفعيل البث الداخلي"}
-              </Button>
-            </div>
-
-            {livekitEnabledClient === false && (
-              <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-sm text-amber-900 leading-6">
-                <strong>البث الداخلي غير مهيأ على الخادم.</strong> لتشغيله أضف متغيرات البيئة
-                <code className="mx-1 px-1.5 py-0.5 bg-amber-100 rounded" dir="ltr">LIVEKIT_API_KEY</code>
-                و
-                <code className="mx-1 px-1.5 py-0.5 bg-amber-100 rounded" dir="ltr">LIVEKIT_API_SECRET</code>
-                وشغّل خدمة LiveKit المرفقة في
-                <code className="mx-1 px-1.5 py-0.5 bg-amber-100 rounded" dir="ltr">docker-compose.yml</code>
-                — حتى ذلك الحقيبتان البث الخارجي (يوتيوب / زوم / تيمز) والدردشة تعملان بشكل طبيعي.
-              </div>
-            )}
-
-            <LiveStudio
-              assemblyId={assemblyId}
-              staffRole={state.viewer?.role || "SECRETARY"}
-              staffName={state.viewer?.name || ""}
-              onEnded={refresh}
-            />
-          </div>
+          <OnlineMeetingRoom
+            assemblyId={assemblyId}
+            meetingMode={assembly.meetingMode || "INTERACTIVE"}
+            internalLive={assembly.internalLive !== false}
+            streamUrl={assembly.streamUrl}
+            viewerRole={state.viewer?.role || "SECRETARY"}
+            viewerName={state.viewer?.name || ""}
+            isHost
+          />
         )}
 
+        {/* تبويب 3: بنود التصويت */}
         {tab === "agenda" && (
           <div className="space-y-4">
             <div className="flex justify-end">
-              <Button onClick={() => setAddItemOpen(true)} disabled={busy}>
-                <FileText className="h-4 w-4" /> إضافة بند جديد
+              <Button onClick={() => { setNewItemType("STANDARD"); setAddItemOpen(true); }} disabled={busy} variant="emerald">
+                <FileText className="h-4 w-4" /> إضافة بند تصويت جديد
               </Button>
             </div>
             {agenda.map((item: any) => (
@@ -414,12 +407,12 @@ export default function SecretaryRoom({
                         {item.status === "OPEN" ? "مفتوح للتصويت" : STATUS_LABEL[item.status]}
                       </Badge>
                       {item.status !== "OPEN" && (
-                        <Button size="sm" variant="emerald" disabled={busy} onClick={() => call("/api/agenda", "PATCH", { itemId: item.id, status: "OPEN" }, "تم فتح التصويت على البند")}>
+                        <Button size="sm" variant="emerald" disabled={busy} onClick={() => call("/api/agenda", "PATCH", { itemId: item.id, status: "OPEN" }, "تم فتح التصويت")}>
                           <PlayCircle className="h-4 w-4" /> فتح التصويت
                         </Button>
                       )}
                       {item.status === "OPEN" && (
-                        <Button size="sm" variant="destructive" disabled={busy} onClick={() => call("/api/agenda", "PATCH", { itemId: item.id, status: "CLOSED" }, "تم إغلاق التصويت على البند")}>
+                        <Button size="sm" variant="destructive" disabled={busy} onClick={() => call("/api/agenda", "PATCH", { itemId: item.id, status: "CLOSED" }, "تم إغلاق التصويت")}>
                           <Lock className="h-4 w-4" /> إغلاق التصويت
                         </Button>
                       )}
@@ -431,16 +424,16 @@ export default function SecretaryRoom({
                     {item.votingType === "STANDARD" ? (
                       <div className="grid grid-cols-3 gap-3 text-center">
                         {[
-                          { label: "موافق", v: item.tally.approve, pct: quorum.totalShares ? (item.tally.approve / quorum.totalShares) * 100 : 0, c: "bg-emerald-600" },
-                          { label: "غير موافق", v: item.tally.reject, pct: quorum.totalShares ? (item.tally.reject / quorum.totalShares) * 100 : 0, c: "bg-red-600" },
-                          { label: "متحفظ", v: item.tally.abstain, pct: quorum.totalShares ? (item.tally.abstain / quorum.totalShares) * 100 : 0, c: "bg-blue-600" },
+                          { label: "موافق", v: item.tally.approve, pct: quorum.totalShares ? (item.tally.approve / quorum.totalShares) * 100 : 0 },
+                          { label: "غير موافق", v: item.tally.reject, pct: quorum.totalShares ? (item.tally.reject / quorum.totalShares) * 100 : 0 },
+                          { label: "متحفظ", v: item.tally.abstain, pct: quorum.totalShares ? (item.tally.abstain / quorum.totalShares) * 100 : 0 },
                         ].map((x) => (
                           <div key={x.label} className="border border-slate-200 rounded-lg p-3">
                             <div className="text-xs text-slate-500 mb-1">{x.label}</div>
                             <div className={`text-xl font-extrabold ${x.label === "موافق" ? "text-emerald-600" : x.label === "غير موافق" ? "text-red-600" : "text-blue-600"}`} dir="ltr">
                               {formatWeight(x.v)}
                             </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">{x.pct.toFixed(1)}% من إجمالي الأسهم</div>
+                            <div className="text-[11px] text-slate-400 mt-0.5">{x.pct.toFixed(1)}% من الإجمالي</div>
                           </div>
                         ))}
                       </div>
@@ -467,6 +460,10 @@ export default function SecretaryRoom({
           </div>
         )}
 
+        {/* تبويب 4: المحضر والتوقيعات */}
+        {tab === "minutes" && <MinutesManager assemblyId={assemblyId} viewerName={state.viewer?.name || ""} />}
+
+        {/* تبويب 5: اعتماد التوكيلات */}
         {tab === "proxies" && (
           <div className="space-y-4">
             {pendingProxies.length === 0 && (
@@ -480,46 +477,25 @@ export default function SecretaryRoom({
             {pendingProxies.map((p: any) => (
               <Card key={p.id} className="border-amber-300">
                 <CardHeader>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-base flex items-center gap-2">
-                        طلب توكيل — {p.proxyName}
-                        <Badge variant="warning">قيد المراجعة</Badge>
-                      </CardTitle>
-                      <CardDescription className="mt-1">
-                        المفوض: {p.proxyName} (هوية: <span dir="ltr">{p.proxyNationalId}</span> • جوال: <span dir="ltr">{p.proxyMobile || "-"}</span>)
-                      </CardDescription>
-                    </div>
-                  </div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    طلب توكيل — {p.proxyName} <Badge variant="warning">قيد المراجعة</Badge>
+                  </CardTitle>
+                  <CardDescription>
+                    المفوض: {p.proxyName} (هوية: <span dir="ltr">{p.proxyNationalId}</span> • جوال: <span dir="ltr">{p.proxyMobile || "-"}</span>)
+                  </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4 text-sm">
-                    <span className="text-slate-500">الموكل (المساهم الأصلي): </span>
-                    <strong>{p.principalName}</strong> — هوية: <span dir="ltr">{p.principalNationalId}</span> —{" "}
-                    <strong dir="ltr">{formatWeight(p.principalShares)}</strong> سهم
+                    الموكل: <strong>{p.principalName}</strong> — هوية: <span dir="ltr">{p.principalNationalId}</span> —{" "}
+                    <strong dir="ltr">{formatWeight(p.principalShares)}</strong>
                   </div>
-
-                  {p.documentUrl ? (
+                  {p.documentUrl && (
                     <div className="mb-4 border border-slate-200 rounded-lg overflow-hidden">
-                      {p.documentUrl.match(/\.(pdf)$/i) ? (
-                        <iframe src={p.documentUrl} className="w-full h-64" title="مستند التوكيل" />
-                      ) : (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={p.documentUrl} alt="مستند التوكيل" className="max-h-64 w-full object-contain bg-white" />
-                      )}
-                    </div>
-                  ) : (
-                    <div className="mb-4 bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
-                      لم يُرفق مستند توكيل مع هذا الطلب (تم إنشاؤه تجريبياً).
+                      <iframe src={p.documentUrl} className="w-full h-64 bg-white" title="مستند التوكيل" />
                     </div>
                   )}
-
                   <div className="flex gap-2">
-                    <Button
-                      variant="emerald"
-                      disabled={busy}
-                      onClick={() => call("/api/proxy/decide", "PATCH", { proxyId: p.id, decision: "APPROVE" })}
-                    >
+                    <Button variant="emerald" disabled={busy} onClick={() => call("/api/proxy/decide", "PATCH", { proxyId: p.id, decision: "APPROVE" })}>
                       <CheckCircle2 className="h-4 w-4" /> اعتماد التوكيل
                     </Button>
                     <Button variant="outline" className="border-red-200 text-red-600 hover:bg-red-50" disabled={busy} onClick={() => setRejecting(p)}>
@@ -530,12 +506,9 @@ export default function SecretaryRoom({
               </Card>
             ))}
 
-            {/* History */}
             {(proxies || []).filter((p: any) => p.status !== "PENDING").length > 0 && (
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">سجل التوكيلات المعالجة</CardTitle>
-                </CardHeader>
+                <CardHeader><CardTitle className="text-base">سجل التوكيلات المعالجة</CardTitle></CardHeader>
                 <CardContent>
                   <Table>
                     <TableHeader>
@@ -570,45 +543,32 @@ export default function SecretaryRoom({
           </div>
         )}
 
+        {/* تبويب 6: الحضور والمصوتون */}
         {tab === "shareholders" && (
           <div className="space-y-4">
-            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3.5 text-sm text-blue-900 leading-6">
-              <Users className="inline h-4 w-4 ml-1" />
-              سجل المساهمين المصدر على مستوى الشركة — نسخة هذه الجمعية لقطة مستقلة سُحبت عند إنشائها. لإضافة مساهمين
-              جدد نهائياً أضفهم في <strong>سجل الشركة</strong> ثم اضغط «سحب من سجل الشركة» لاستكمال الناقص.
-            </div>
             <div className="flex flex-wrap gap-2 justify-end">
-              <Button onClick={() => call("/api/shareholders/sync", "POST", { assemblyId }, undefined)} disabled={busy}>
-                <RefreshCw className="h-4 w-4" /> سحب من سجل الشركة
+              <Button onClick={() => call("/api/shareholders/sync", "POST", { assemblyId })} disabled={busy}>
+                <RefreshCw className="h-4 w-4" /> مزامنة من سجلات الشركة (المساهمون / المجلس)
               </Button>
-              {slug && (
-                <a href={`/c/${slug}`}>
-                  <Button variant="outline">
-                    <Building className="h-4 w-4" /> إدارة سجل الشركة
-                  </Button>
-                </a>
-              )}
               <a href={`/print/shareholders/${assemblyId}`} target="_blank">
-                <Button variant="outline">
-                  <Printer className="h-4 w-4" /> استخراج الكشف PDF
-                </Button>
+                <Button variant="outline"><Printer className="h-4 w-4" /> كشف الحضور PDF</Button>
               </a>
             </div>
 
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">
-                  سجل المساهمين ({shareholders?.length || 0}) — إجمالي {formatWeight(quorum.totalShares)} سهم
+                  قائمة المصوتين والحضور ({shareholders?.length || 0}) — إجمالي الوزن: {formatWeight(quorum.totalShares)}
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>الاسم</TableHead>
-                      <TableHead>الهوية / السجل</TableHead>
-                      <TableHead>الأسهم</TableHead>
-                      <TableHead>الوزن</TableHead>
+                      <TableHead>الاسم والصفة</TableHead>
+                      <TableHead>الهوية</TableHead>
+                      <TableHead>الوزن / الأسهم</TableHead>
+                      <TableHead>النسبة</TableHead>
                       <TableHead>الحضور</TableHead>
                       <TableHead>الوكالة</TableHead>
                       <TableHead></TableHead>
@@ -617,21 +577,20 @@ export default function SecretaryRoom({
                   <TableBody>
                     {(shareholders || []).map((s: any) => (
                       <TableRow key={s.id}>
-                        <TableCell className="font-semibold">{s.name}</TableCell>
+                        <TableCell>
+                          <div className="font-semibold">{s.name}</div>
+                          {s.memberRole && <div className="text-xs text-slate-500">{s.memberRole}</div>}
+                        </TableCell>
                         <TableCell dir="ltr">{s.nationalId}</TableCell>
                         <TableCell dir="ltr">{formatWeight(s.sharesCount)}</TableCell>
                         <TableCell>{s.weightPct.toFixed(2)}%</TableCell>
                         <TableCell>
                           <Badge variant={s.isPresent ? "success" : "muted"}>
-                            {s.isPresent ? "حاضر أصالة" : "غائب"}
+                            {s.isPresent ? "حاضر" : "غائب"}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-xs">
-                          {s.proxyName ? (
-                            <span className="text-amber-700 font-semibold">وكالة: {s.proxyName}</span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
+                          {s.proxyName ? <span className="text-amber-700 font-semibold">وكالة: {s.proxyName}</span> : "-"}
                         </TableCell>
                         <TableCell>
                           <Button
@@ -652,48 +611,44 @@ export default function SecretaryRoom({
           </div>
         )}
 
+        {/* تبويب 7: مستندات الاجتماع */}
+        {tab === "documents" && <DocumentVault companyId={companyId} assemblyId={assemblyId} canManage />}
+
+        {/* تبويب 8: سجل التدقيق */}
         {tab === "audit" && (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Activity className="h-5 w-5 text-emerald-600" />
-                سجل التدقيق (Audit Log) — آخر 50 عملية
+                سجل التدقيق (Audit Log)
               </CardTitle>
               <CardDescription>جميع العمليات موثقة باسم المنفذ ودوره ووقت التنفيذ</CardDescription>
             </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                {(auditLogs || []).map((l: any) => (
-                  <div key={l.id} className="flex flex-wrap items-start gap-2 text-sm border-b border-slate-100 pb-2.5">
-                    <Badge variant={l.actorRole === "SECRETARY" ? "default" : l.actorRole === "PROXY" ? "warning" : "info"}>
-                      {ROLE_LABEL[l.actorRole] || l.actorRole}
-                    </Badge>
-                    <div className="flex-1 min-w-48">
-                      <strong>{l.action}</strong> — <span className="text-slate-600">{l.actorName}</span>
-                      {l.details && <div className="text-xs text-slate-500 mt-0.5">{l.details}</div>}
-                    </div>
-                    <span className="text-xs text-slate-400" dir="ltr">{formatDateAr(l.timestamp)}</span>
+            <CardContent className="space-y-2">
+              {(auditLogs || []).map((l: any) => (
+                <div key={l.id} className="flex flex-wrap items-start gap-2 text-sm border-b border-slate-100 pb-2.5">
+                  <Badge variant="info">{ROLE_LABEL[l.actorRole] || l.actorRole}</Badge>
+                  <div className="flex-1 min-w-48">
+                    <strong>{l.action}</strong> — <span className="text-slate-600">{l.actorName}</span>
+                    {l.details && <div className="text-xs text-slate-500 mt-0.5">{l.details}</div>}
                   </div>
-                ))}
-                {(auditLogs || []).length === 0 && <p className="text-sm text-slate-500 text-center py-4">لا توجد عمليات مسجلة بعد.</p>}
-              </div>
+                  <span className="text-xs text-slate-400" dir="ltr">{formatDateAr(l.timestamp)}</span>
+                </div>
+              ))}
+              {(auditLogs || []).length === 0 && <p className="text-sm text-slate-500 text-center py-4">لا توجد عمليات مسجلة بعد.</p>}
             </CardContent>
           </Card>
         )}
       </div>
 
-      {/* Reject dialog */}
+      {/* رفض التوكيل */}
       <Dialog open={!!rejecting} onClose={() => setRejecting(null)} title="رفض طلب التوكيل">
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
             رفض طلب التوكيل المقدم من <strong>{rejecting?.proxyName}</strong> نيابةً عن <strong>{rejecting?.principalName}</strong>
           </p>
           <Label>سبب الرفض (إلزامي)</Label>
-          <Input
-            value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
-            placeholder="مثال: مستند التوكيل غير موثق من الغرفة التجارية"
-          />
+          <Input value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="مثال: مستند التوكيل غير موثق" />
           <Button
             variant="destructive"
             className="w-full"
@@ -709,7 +664,7 @@ export default function SecretaryRoom({
         </div>
       </Dialog>
 
-      {/* Add agenda item dialog */}
+      {/* إضافة بند تصويت */}
       <Dialog open={addItemOpen} onClose={() => setAddItemOpen(false)} title="إضافة بند لجدول الأعمال">
         <form
           onSubmit={async (e) => {
@@ -722,6 +677,7 @@ export default function SecretaryRoom({
               votingType: f.get("votingType"),
               seatsCount: f.get("seatsCount"),
               quorumPercentage: f.get("quorumPercentage"),
+              candidates: f.get("candidates"),
             });
             setAddItemOpen(false);
           }}
@@ -732,17 +688,22 @@ export default function SecretaryRoom({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>نوع التصويت</Label>
-              <Select name="votingType" defaultValue="STANDARD">
+              <Select name="votingType" value={newItemType} onChange={(e) => setNewItemType(e.target.value)}>
                 <option value="STANDARD">اعتيادي (موافق / غير موافق / متحفظ)</option>
-                <option value="CUMULATIVE">تراكمي (انتخاب مجلس الإدارة)</option>
+                <option value="CUMULATIVE">تراكمي (انتخاب أعضاء)</option>
               </Select>
             </div>
             <div><Label>عدد المقاعد (للتراكمي)</Label><Input name="seatsCount" dir="ltr" type="number" min={1} defaultValue={3} /></div>
           </div>
+          {newItemType === "CUMULATIVE" && (
+            <div>
+              <Label>أسماء المرشحين (مفصولة بفاصلة)</Label>
+              <Input name="candidates" placeholder="مثال: خالد العتيبي، سارة الغامدي، فهد الدوسري، نورة القحطاني" />
+            </div>
+          )}
           <div>
             <Label>النصاب القانوني الخاص بالبند %</Label>
-            <Input name="quorumPercentage" dir="ltr" type="number" min={1} max={100} placeholder={String(assembly.quorumPercentage) + " (نصاب الجمعية)"} />
-            <p className="text-xs text-slate-500 mt-1">اتركه فارغاً لوراثة نصاب الجمعية ({assembly.quorumPercentage}%) — كل بند له نصابه المستقل عند فتح التصويت</p>
+            <Input name="quorumPercentage" dir="ltr" type="number" min={1} max={100} placeholder={String(assembly.quorumPercentage) + " (نصاب الاجتماع)"} />
           </div>
           <Button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={busy}>
             إضافة البند

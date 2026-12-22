@@ -5,7 +5,7 @@ DB_FILE="${DATABASE_URL#file:}"
 
 echo "▶ SGA Platform — database: ${DB_FILE:-unknown}"
 
-mkdir -p "$(dirname "$DB_FILE")" /app/public/uploads
+mkdir -p "$(dirname "$DB_FILE")" /app/data/storage /app/public/uploads
 
 # 1) Apply schema (idempotent — safe for every boot/upgrade)
 echo "▶ Applying database schema..."

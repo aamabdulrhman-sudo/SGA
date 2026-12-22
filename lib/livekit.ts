@@ -1,18 +1,19 @@
 import "server-only";
 import { SignJWT } from "jose";
-import type { SessionData } from "./auth";
+import { isStaff, isGroupSecretary, type SessionData } from "./auth";
 
 export const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY || "";
 export const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || "";
 const INTERNAL_URL = process.env.LIVEKIT_INTERNAL_URL || "http://livekit:7880";
 
-/** هل البث الداخلي مفعّل في هذه النسخة؟ */
+/** هل الاجتماع/البث الداخلي مفعّل في هذه النسخة؟ */
 export function livekitEnabled() {
   return !!(LIVEKIT_API_KEY && LIVEKIT_API_SECRET);
 }
 
-export function roomNameFor(assemblyId: string) {
-  return `assembly-${assemblyId}`;
+/** اسم الغرفة معزول بمعرّف الشركة والاجتماع معاً لمنع أي تداخل بين الشركات */
+export function roomNameFor(companyId: string, assemblyId: string) {
+  return `co-${companyId}-mtg-${assemblyId}`;
 }
 
 /** عنوان خادم البث للاتصال من المتصفح */
@@ -28,11 +29,23 @@ function secret() {
   return new TextEncoder().encode(LIVEKIT_API_SECRET);
 }
 
-/** إنشاء رمز دخول غرفة البث حسب دور الجلسة */
-export async function createJoinToken(assemblyId: string, session: SessionData) {
-  const isHost = ["PLATFORM_MANAGER", "SECRETARY_GENERAL", "SECRETARY"].includes(session.role);
+/**
+ * إنشاء رمز دخول غرفة الاجتماع الأون لاين:
+ * - في وضع INTERACTIVE: جميع المشاركين المخوّلين في الاجتماع يمكنهم فتح الكاميرا والمايك ومشاركة الشاشة.
+ * - في وضع BROADCAST: فريق إدارة الاجتماع (المذيع) ينشر، والحضور يشاهدون فقط.
+ */
+export async function createJoinToken(
+  companyId: string,
+  assemblyId: string,
+  meetingMode: string,
+  session: SessionData
+) {
+  const isHost = isStaff(session.role) || isGroupSecretary(session.role);
+  const canPublish = meetingMode === "INTERACTIVE" ? true : isHost;
   const identity = isHost
     ? `host-${session.userId || session.identifier}`
+    : session.userId
+    ? `usr-${session.userId}`
     : session.role === "SHAREHOLDER"
     ? `shr-${session.shareholderId}`
     : `pxy-${session.proxyIds?.[0] || session.identifier}`;
@@ -41,11 +54,12 @@ export async function createJoinToken(assemblyId: string, session: SessionData) 
   return await new SignJWT({
     video: {
       roomJoin: true,
-      room: roomNameFor(assemblyId),
-      canPublish: isHost,
+      room: roomNameFor(companyId, assemblyId),
+      canPublish,
       canSubscribe: true,
       canPublishData: true,
     },
+    metadata: JSON.stringify({ role: session.role, companyId }),
     iss: LIVEKIT_API_KEY,
     sub: identity,
     name: session.name,
@@ -69,7 +83,11 @@ async function serviceToken(room: string) {
     .sign(secret());
 }
 
-async function roomService<T = any>(room: string, method: string, body: Record<string, unknown>): Promise<T | null> {
+async function roomService<T = any>(
+  room: string,
+  method: string,
+  body: Record<string, unknown>
+): Promise<T | null> {
   try {
     const token = await serviceToken(room);
     const res = await fetch(`${INTERNAL_URL}/twirp/livekit.RoomService/${method}`, {
@@ -91,23 +109,32 @@ async function roomService<T = any>(room: string, method: string, body: Record<s
 
 export type LiveStatus = {
   internalLive: boolean;
+  meetingMode: string;
   hostOnline: boolean;
   participants: number;
 };
 
-/** حالة البث الداخلي للجمعية (هل المذيع متصل + عدد المشاهدين) */
-export async function getLiveStatus(assemblyId: string, internalLive: boolean): Promise<LiveStatus> {
-  const room = roomNameFor(assemblyId);
-  const participants = await roomService<any[]>(room, "ListParticipants", {});
-  const list = Array.isArray(participants) ? participants : [];
+/** حالة الاجتماع الأون لاين (هل المذيع/المشاركون متصلون + عدد الحضور) */
+export async function getLiveStatus(
+  companyId: string,
+  assemblyId: string,
+  internalLive: boolean,
+  meetingMode: string
+): Promise<LiveStatus> {
+  const room = roomNameFor(companyId, assemblyId);
+  const res = await roomService<{ participants?: any[] } | any[]>(room, "ListParticipants", {});
+  const list = Array.isArray(res) ? res : Array.isArray(res?.participants) ? res.participants : [];
   return {
     internalLive,
-    hostOnline: list.some((p) => typeof p.identity === "string" && p.identity.startsWith("host-")),
+    meetingMode,
+    hostOnline: list.some(
+      (p) => typeof p.identity === "string" && (p.identity.startsWith("host-") || meetingMode === "INTERACTIVE")
+    ),
     participants: list.length,
   };
 }
 
-/** إنهاء بث الجمعية (طرد الجميع من الغرفة) */
-export async function endLiveRoom(assemblyId: string) {
-  await roomService(roomNameFor(assemblyId), "DeleteRoom", {});
+/** إنهاء غرفة الاجتماع الأون لاين */
+export async function endLiveRoom(companyId: string, assemblyId: string) {
+  await roomService(roomNameFor(companyId, assemblyId), "DeleteRoom", {});
 }

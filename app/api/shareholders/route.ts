@@ -1,31 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff, logAudit } from "@/lib/auth";
+import { getSession, canManageCompany, logAudit } from "@/lib/auth";
 import * as XLSX from "xlsx";
 
-/** Add a shareholder to the company register (staff) */
+/** Add a shareholder/partner to the company register (strictly company-scoped) */
 export async function POST(req: NextRequest) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) {
+  if (!session) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
   const { companyId, name, nationalId, mobile, email, sharesCount } = await req.json();
-  if (!companyId || !name?.trim() || !nationalId?.trim() || !sharesCount) {
+  const targetCompanyId = companyId || session.companyId;
+  if (!targetCompanyId || !name?.trim() || !nationalId?.trim() || !sharesCount) {
     return NextResponse.json({ error: "الشركة والاسم والهوية وعدد الأسهم مطلوبة" }, { status: 400 });
   }
-  const company = await prisma.company.findUnique({ where: { id: companyId } });
+  if (!canManageCompany(session, targetCompanyId)) {
+    return NextResponse.json({ error: "غير مصرح بإدارة سجل هذه الشركة" }, { status: 403 });
+  }
+  const company = await prisma.company.findUnique({ where: { id: targetCompanyId } });
   if (!company) {
     return NextResponse.json({ error: "الشركة غير موجودة" }, { status: 404 });
   }
   const dup = await prisma.companyShareholder.findFirst({
-    where: { companyId, nationalId: nationalId.trim() },
+    where: { companyId: targetCompanyId, nationalId: nationalId.trim() },
   });
   if (dup) {
     return NextResponse.json({ error: "رقم الهوية مسجل مسبقاً في سجل الشركة" }, { status: 400 });
   }
   const sh = await prisma.companyShareholder.create({
     data: {
-      companyId,
+      companyId: targetCompanyId,
       name: name.trim(),
       nationalId: nationalId.trim(),
       mobile: mobile?.trim() || null,
@@ -38,22 +42,27 @@ export async function POST(req: NextRequest) {
     session.name,
     session.role,
     "إضافة مساهم لسجل الشركة",
-    `${sh.name} (هوية: ${sh.nationalId}) — ${sh.sharesCount} سهم — الشركة: ${company.name}`
+    `${sh.name} (هوية: ${sh.nationalId}) — ${sh.sharesCount} سهم — الشركة: ${company.name}`,
+    undefined,
+    targetCompanyId
   );
   return NextResponse.json({ ok: true, id: sh.id });
 }
 
-/** Bulk import to the company register from Excel/CSV (staff) */
+/** Bulk import to the company register from Excel/CSV (strictly company-scoped) */
 export async function PUT(req: NextRequest) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) {
+  if (!session) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
   const formData = await req.formData();
-  const companyId = formData.get("companyId") as string;
+  const companyId = String(formData.get("companyId") || session.companyId || "");
   const file = formData.get("file") as File;
   if (!companyId || !file) {
     return NextResponse.json({ error: "الشركة والملف مطلوبان" }, { status: 400 });
+  }
+  if (!canManageCompany(session, companyId)) {
+    return NextResponse.json({ error: "غير مصرح باستيراد بيانات لهذه الشركة" }, { status: 403 });
   }
   const company = await prisma.company.findUnique({ where: { id: companyId } });
   if (!company) {
@@ -69,6 +78,7 @@ export async function PUT(req: NextRequest) {
     "الاسم": "name",
     "الاسم الكامل": "name",
     "اسم المساهم": "name",
+    "اسم الشريك": "name",
     "name": "name",
     "الهوية": "nationalId",
     "رقم الهوية": "nationalId",
@@ -83,7 +93,9 @@ export async function PUT(req: NextRequest) {
     "البريد الإلكتروني": "email",
     "email": "email",
     "الأسهم": "sharesCount",
+    "الحصص": "sharesCount",
     "عدد الأسهم": "sharesCount",
+    "عدد الحصص": "sharesCount",
     "shares": "sharesCount",
     "shares_count": "sharesCount",
   };
@@ -131,16 +143,18 @@ export async function PUT(req: NextRequest) {
     session.name,
     session.role,
     "استيراد سجل مساهمي الشركة",
-    `تم استيراد ${imported} مساهم من الملف ${file.name} — الشركة: ${company.name}${errors.length ? ` — تحذيرات: ${errors.length}` : ""}`
+    `تم استيراد ${imported} مساهم من الملف ${file.name} — الشركة: ${company.name}${errors.length ? ` — تحذيرات: ${errors.length}` : ""}`,
+    undefined,
+    companyId
   );
 
   return NextResponse.json({ ok: true, imported, errors: errors.slice(0, 20) });
 }
 
-/** Remove a shareholder from the company register (staff) — assembly snapshots unaffected */
+/** Remove a shareholder from the company register (strictly company-scoped) */
 export async function DELETE(req: NextRequest) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) {
+  if (!session) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
   const { id } = await req.json();
@@ -148,13 +162,18 @@ export async function DELETE(req: NextRequest) {
   if (!sh) {
     return NextResponse.json({ error: "المساهم غير موجود في السجل" }, { status: 404 });
   }
+  if (!canManageCompany(session, sh.companyId)) {
+    return NextResponse.json({ error: "غير مصرح بحذف مساهمي شركة أخرى" }, { status: 403 });
+  }
   await prisma.companyShareholder.delete({ where: { id: sh.id } });
   await logAudit(
     null,
     session.name,
     session.role,
     "حذف مساهم من سجل الشركة",
-    `${sh.name} (هوية: ${sh.nationalId}) — الشركة: ${sh.company.name}`
+    `${sh.name} (هوية: ${sh.nationalId}) — الشركة: ${sh.company.name}`,
+    undefined,
+    sh.companyId
   );
   return NextResponse.json({ ok: true });
 }

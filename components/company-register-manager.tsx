@@ -27,10 +27,12 @@ export default function CompanyRegisterManager({
   companyId,
   companySlug,
   initialShareholders,
+  canManage = true,
 }: {
   companyId: string;
   companySlug: string;
   initialShareholders: RegisterShareholder[];
+  canManage?: boolean;
 }) {
   const router = useRouter();
   const [rows, setRows] = useState<RegisterShareholder[]>(initialShareholders);
@@ -100,24 +102,28 @@ export default function CompanyRegisterManager({
       </CardHeader>
       <CardContent>
         <div className="flex flex-wrap gap-2 justify-end mb-4">
-          <Button onClick={() => setAddOpen(true)} disabled={busy}>
-            <UserPlus className="h-4 w-4" /> إضافة مساهم للسجل
-          </Button>
-          <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>
-            <Upload className="h-4 w-4" /> استيراد Excel / CSV
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && importExcel(e.target.files[0])}
-          />
-          <a href="/template-cap-table.xlsx" download>
-            <Button variant="outline">
-              <Download className="h-4 w-4" /> نموذج الاستيراد
-            </Button>
-          </a>
+          {canManage && (
+            <>
+              <Button onClick={() => setAddOpen(true)} disabled={busy}>
+                <UserPlus className="h-4 w-4" /> إضافة مساهم للسجل
+              </Button>
+              <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>
+                <Upload className="h-4 w-4" /> استيراد Excel / CSV
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={(e) => e.target.files?.[0] && importExcel(e.target.files[0])}
+              />
+              <a href="/api/template" download>
+                <Button variant="outline">
+                  <Download className="h-4 w-4" /> نموذج الاستيراد
+                </Button>
+              </a>
+            </>
+          )}
           <a href={`/print/company-shareholders/${companyId}`} target="_blank">
             <Button variant="outline">
               <Printer className="h-4 w-4" /> استخراج السجل PDF
@@ -150,19 +156,21 @@ export default function CompanyRegisterManager({
                 <TableCell dir="ltr">{s.mobile || "-"}</TableCell>
                 <TableCell dir="ltr">{formatWeight(s.sharesCount)}</TableCell>
                 <TableCell>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={busy}
-                    title="حذف من سجل الشركة (نسخ الجمعيات القائمة لا تتأثر)"
-                    onClick={() => {
-                      if (confirm(`حذف ${s.name} من سجل الشركة؟ (نسخ الجمعيات القائمة لن تتأثر)`)) {
-                        call("DELETE", { id: s.id }, `تم حذف ${s.name} من السجل`);
-                      }
-                    }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  {canManage && (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy}
+                      title="حذف من سجل الشركة (نسخ الجمعيات القائمة لا تتأثر)"
+                      onClick={() => {
+                        if (confirm(`حذف ${s.name} من سجل الشركة؟ (نسخ الجمعيات القائمة لن تتأثر)`)) {
+                          call("DELETE", { id: s.id }, `تم حذف ${s.name} من السجل`);
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

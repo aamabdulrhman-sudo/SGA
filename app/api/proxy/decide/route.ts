@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff, logAudit } from "@/lib/auth";
+import { getSession, canManageAssembly, logAudit } from "@/lib/auth";
 
-/** Staff approves or rejects a proxy delegation request */
+/** Company staff approves or rejects a proxy delegation request (strictly company-scoped) */
 export async function PATCH(req: NextRequest) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) {
-    return NextResponse.json({ error: "هذه العملية متاحة لفريق العمل فقط" }, { status: 403 });
+  if (!session) {
+    return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
 
   const { proxyId, decision, rejectionReason } = await req.json();
@@ -16,6 +16,9 @@ export async function PATCH(req: NextRequest) {
     include: { shareholder: true, assembly: true },
   });
   if (!proxy) return NextResponse.json({ error: "الطلب غير موجود" }, { status: 404 });
+  if (!(await canManageAssembly(session, proxy.assembly))) {
+    return NextResponse.json({ error: "غير مصرح — هذا الطلب خارج نطاق مجموعتك أو شركتك" }, { status: 403 });
+  }
 
   if (decision === "APPROVE") {
     await prisma.proxy.update({
@@ -30,10 +33,11 @@ export async function PATCH(req: NextRequest) {
     await logAudit(
       proxy.assemblyId,
       session.name,
-      "SECRETARY",
+      session.role,
       "اعتماد توكيل",
-      `اعتماد الوكالة: ${proxy.proxyName} (هوية: ${proxy.proxyNationalId}) نيابة عن المساهم ${proxy.shareholder.name} (${proxy.shareholder.sharesCount} سهم). تم توليد حساب دخول للمفوض وقفل التصويت المباشر للمساهم الأصلي.`,
-      req.headers.get("x-forwarded-for")?.split(",")[0]
+      `اعتماد الوكالة: ${proxy.proxyName} (هوية: ${proxy.proxyNationalId}) نيابة عن المساهم ${proxy.shareholder.name} (${proxy.shareholder.sharesCount} سهم).`,
+      req.headers.get("x-forwarded-for")?.split(",")[0],
+      proxy.assembly.companyId
     );
     return NextResponse.json({
       ok: true,
@@ -52,9 +56,11 @@ export async function PATCH(req: NextRequest) {
     await logAudit(
       proxy.assemblyId,
       session.name,
-      "SECRETARY",
+      session.role,
       "رفض توكيل",
-      `رفض وكالة: ${proxy.proxyName} نيابة عن ${proxy.shareholder.name} — السبب: ${rejectionReason.trim()}`
+      `رفض وكالة: ${proxy.proxyName} نيابة عن ${proxy.shareholder.name} — السبب: ${rejectionReason.trim()}`,
+      undefined,
+      proxy.assembly.companyId
     );
     return NextResponse.json({ ok: true });
   }

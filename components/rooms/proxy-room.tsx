@@ -6,12 +6,12 @@ import { QuorumMeter } from "@/components/quorum-meter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { STATUS_LABEL, CHOICE_LABEL, ASSEMBLY_TYPE_LABEL, formatDateAr, formatWeight } from "@/lib/utils";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { STATUS_LABEL, ASSEMBLY_TYPE_LABEL, formatDateAr, formatWeight } from "@/lib/utils";
 import LogoAvatar from "@/components/logo-avatar";
-import LiveStream from "@/components/live-stream";
-import LiveChat from "@/components/live-chat";
-import LiveBroadcast from "@/components/live-broadcast";
+import LogoutButton from "@/components/logout-button";
+import OnlineMeetingRoom from "@/components/online-meeting-room";
+import MinutesManager from "@/components/minutes-manager";
 import {
   Users, Check, X, Send, Clock, Lock, UserCheck, CheckCircle2, XCircle,
 } from "lucide-react";
@@ -55,7 +55,7 @@ export default function ProxyRoom({
     return <div className="min-h-screen flex items-center justify-center text-slate-500">جارٍ التحميل...</div>;
   }
 
-  const { assembly, quorum, agenda } = state;
+  const { assembly, quorum, agenda, minutesSummary } = state;
   const principals: any[] = state.viewer?.principals || [];
   if (principals.length === 0) {
     return (
@@ -87,19 +87,6 @@ export default function ProxyRoom({
     await post("/api/vote", { agendaItemId: itemId, choice, principalIds }, "تم تسجيل الأصوات نيابةً عن الموكلين المحددين");
   }
 
-  async function voteCumulative(itemId: string, seats: number) {
-    const draft = alloc[itemId] || {};
-    const allocations = Object.entries(draft).map(([candidate, shares]) => ({ candidate, shares }));
-    const principalIds = principals
-      .filter((p) => selected[p.shareholderId] !== false && !p.votedItems.includes(itemId))
-      .map((p) => p.shareholderId);
-    if (principalIds.length === 0) {
-      setMsg({ ok: false, text: "جميع الموكلين المحددين صوّتوا مسبقاً على هذا البند" });
-      return;
-    }
-    await post("/api/vote", { agendaItemId: itemId, allocations, principalIds }, "تم تسجيل التصويت التراكمي للموكلين المحددين");
-  }
-
   return (
     <main className="min-h-screen bg-slate-100 pb-20">
       <header className="bg-navy-800 text-white">
@@ -113,15 +100,17 @@ export default function ProxyRoom({
               </div>
               <h1 className="font-extrabold text-lg">{assembly.title}</h1>
               <div className="flex items-center gap-2 mt-1.5">
-                <Badge className="bg-amber-600">{ASSEMBLY_TYPE_LABEL[assembly.type]}</Badge>
+                <Badge className="bg-amber-600">{ASSEMBLY_TYPE_LABEL[assembly.type] || assembly.type}</Badge>
                 <span className="text-xs text-slate-300">{formatDateAr(assembly.scheduledAt)}</span>
               </div>
             </div>
           </div>
-          <div className="text-left">
-            <div className="text-xs text-slate-400">إجمالي الأسهم المفوَّضة لك</div>
-            <div className="text-3xl font-extrabold text-amber-400" dir="ltr">{formatWeight(totalShares)}</div>
-            <div className="text-xs text-slate-400 mt-1">{principals.length} موكل — تصويت بالوكالة</div>
+          <div className="flex items-center gap-4">
+            <div className="text-left">
+              <div className="text-xs text-slate-400">إجمالي الأسهم المفوَّضة</div>
+              <div className="text-2xl font-extrabold text-amber-400" dir="ltr">{formatWeight(totalShares)}</div>
+            </div>
+            <LogoutButton />
           </div>
         </div>
       </header>
@@ -135,7 +124,6 @@ export default function ProxyRoom({
         )}
 
         <div className="grid md:grid-cols-2 gap-5">
-          {/* Principals card */}
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -144,7 +132,7 @@ export default function ProxyRoom({
                   الموكلون الذين تمثلهم بالوكالة
                 </CardTitle>
                 <Button size="sm" variant="outline" onClick={() => toggleAll(!allSelected)} disabled={busy}>
-                  {allSelected ? "إلغاء تحديد الكل" : "تحديد الكل"}
+                  {allSelected ? "إلغاء الكل" : "تحديد الكل"}
                 </Button>
               </div>
             </CardHeader>
@@ -169,37 +157,25 @@ export default function ProxyRoom({
                   {p.votedItems.length > 0 && <Badge variant="success">مصوَّت</Badge>}
                 </label>
               ))}
-              <div className="bg-navy-800 text-white rounded-lg p-3 text-center">
-                <span className="text-xs text-slate-300 block mb-0.5">وزن التصويت المجمّع للأصوات المرشحة</span>
-                <strong className="text-xl text-amber-400" dir="ltr">
-                  {formatWeight(
-                    principals.filter((p) => selected[p.shareholderId] !== false).reduce((a, p) => a + p.sharesCount, 0)
-                  )}{" "}
-                  سهم
-                </strong>
-              </div>
             </CardContent>
           </Card>
 
           <QuorumMeter {...quorum} threshold={assembly.quorumPercentage} />
         </div>
 
-        {/* Live stream + broadcast chat */}
-        {assembly.internalLive ? (
-          <LiveBroadcast assemblyId={assemblyId} viewerRole="PROXY" viewerName={state.viewer?.name || ""} />
-        ) : (
-          <div className="grid lg:grid-cols-2 gap-5 items-start">
-            {assembly.streamUrl && <LiveStream streamUrl={assembly.streamUrl} />}
-            <LiveChat
-              assemblyId={assemblyId}
-              viewerRole="PROXY"
-              viewerName={state.viewer?.name || ""}
-              className={assembly.streamUrl ? "" : "lg:col-span-2"}
-            />
-          </div>
+        <OnlineMeetingRoom
+          assemblyId={assemblyId}
+          meetingMode={assembly.meetingMode || "BROADCAST"}
+          internalLive={assembly.internalLive !== false}
+          streamUrl={assembly.streamUrl}
+          viewerRole="PROXY"
+          viewerName={state.viewer?.name || ""}
+        />
+
+        {minutesSummary?.mySignatureStatus && (
+          <MinutesManager assemblyId={assemblyId} viewerName={state.viewer?.name || ""} />
         )}
 
-        {/* Agenda */}
         <div>
           <h2 className="font-extrabold text-lg mb-3">التصويت نيابةً عن الموكلين — بنود جدول الأعمال</h2>
           <div className="space-y-4">
@@ -221,35 +197,19 @@ export default function ProxyRoom({
                   <CardContent>
                     {item.status === "OPEN" ? (
                       item.votingType === "STANDARD" ? (
-                        <div className="space-y-2">
-                          <div className="text-xs text-slate-500">
-                            سيصوّت نيابةً عن <strong>{selectedIds.length}</strong> موكل (الموكلون المصوتون مسبقاً مستثنون تلقائياً) —{" "}
-                            <strong dir="ltr">
-                              {formatWeight(
-                                principals
-                                  .filter((p) => selected[p.shareholderId] !== false && !p.votedItems.includes(item.id))
-                                  .reduce((a, p) => a + p.sharesCount, 0)
-                              )}
-                            </strong>{" "}
-                            سهم
-                          </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <Button variant="emerald" disabled={busy} onClick={() => voteStandard("APPROVE", item.id)}>
-                              <Check className="h-4 w-4" /> موافق
-                            </Button>
-                            <Button variant="destructive" disabled={busy} onClick={() => voteStandard("REJECT", item.id)}>
-                              <X className="h-4 w-4" /> غير موافق
-                            </Button>
-                            <Button variant="outline" disabled={busy} onClick={() => voteStandard("ABSTAIN", item.id)}>
-                              متحفظ
-                            </Button>
-                          </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <Button variant="emerald" disabled={busy} onClick={() => voteStandard("APPROVE", item.id)}>
+                            <Check className="h-4 w-4" /> موافق
+                          </Button>
+                          <Button variant="destructive" disabled={busy} onClick={() => voteStandard("REJECT", item.id)}>
+                            <X className="h-4 w-4" /> غير موافق
+                          </Button>
+                          <Button variant="outline" disabled={busy} onClick={() => voteStandard("ABSTAIN", item.id)}>
+                            متحفظ
+                          </Button>
                         </div>
                       ) : (
                         <div className="space-y-3">
-                          <div className="text-xs text-slate-500">
-                            التصويت التراكمي لكل موكل: (أسهمه × {item.seatsCount} مقاعد) — يجب توزيع كامل الرصيد لكل موكل على حدة
-                          </div>
                           {pending.length === 0 ? (
                             <p className="text-sm text-slate-500">تم التصويت نيابةً عن جميع الموكلين على هذا البند.</p>
                           ) : (
@@ -257,9 +217,12 @@ export default function ProxyRoom({
                               const maxPoints = p.sharesCount * (item.seatsCount || 1);
                               const draft = alloc[`${item.id}:${p.shareholderId}`] || {};
                               const total = Object.values(draft).reduce((a, b) => a + b, 0);
-                              const candidates: string[] = item.candidates.length
-                                ? item.candidates.map((c: any) => c.name)
-                                : ["المرشح أ", "المرشح ب", "المرشح ج", "المرشح د"];
+                              const candidates: string[] =
+                                item.configuredCandidates?.length > 0
+                                  ? item.configuredCandidates
+                                  : item.candidates.length
+                                  ? item.candidates.map((c: any) => c.name)
+                                  : ["المرشح أ", "المرشح ب", "المرشح ج", "المرشح د"];
                               return (
                                 <div key={p.shareholderId} className="border border-slate-200 rounded-lg p-3 space-y-2">
                                   <div className="flex justify-between text-sm font-bold">
@@ -270,7 +233,7 @@ export default function ProxyRoom({
                                   </div>
                                   {candidates.map((c) => (
                                     <div key={c} className="flex items-center gap-3">
-                                      <span className="w-24 text-xs font-semibold truncate">{c}</span>
+                                      <span className="w-32 text-xs font-semibold truncate">{c}</span>
                                       <Input
                                         dir="ltr"
                                         type="number"
@@ -289,23 +252,19 @@ export default function ProxyRoom({
                                     size="sm"
                                     variant="emerald"
                                     disabled={busy || total !== maxPoints}
-                                    onClick={() => {
-                                      setAlloc((prev) => {
-                                        const merged: Record<string, Record<string, number>> = { ...prev };
-                                        // merge this principal's allocations into the item-level allocations
-                                        const itemDraft: Record<string, number> = { ...(merged[item.id] || {}) };
-                                        for (const [c, s] of Object.entries(draft)) {
-                                          itemDraft[c] = (itemDraft[c] || 0) + s;
-                                        }
-                                        merged[item.id] = itemDraft;
-                                        return merged;
-                                      });
-                                      // defer the vote to next tick with merged state
-                                      setTimeout(() => voteCumulative(item.id, item.seatsCount || 1), 50);
-                                    }}
+                                    onClick={() =>
+                                      post(
+                                        "/api/vote",
+                                        {
+                                          agendaItemId: item.id,
+                                          allocations: candidates.map((c) => ({ candidate: c, shares: draft[c] || 0 })),
+                                          principalIds: [p.shareholderId],
+                                        },
+                                        `تم تسجيل التصويت التراكمي لصالح ${p.name}`
+                                      )
+                                    }
                                   >
-                                    <Send className="h-4 w-4" />
-                                    تصويت تراكمي لصالح {p.name}
+                                    <Send className="h-4 w-4" /> تصويت تراكمي لصالح {p.name}
                                   </Button>
                                 </div>
                               );
@@ -313,12 +272,10 @@ export default function ProxyRoom({
                           )}
                         </div>
                       )
-                    ) : item.status === "CLOSED" ? (
-                      <p className="text-sm text-slate-500 flex items-center gap-1.5">
-                        <Clock className="h-4 w-4" /> أُغلق التصويت على هذا البند.
-                      </p>
                     ) : (
-                      <p className="text-sm text-slate-500">لم يُفتح التصويت بعد.</p>
+                      <p className="text-sm text-slate-500 flex items-center gap-1.5">
+                        <Clock className="h-4 w-4" /> {item.status === "CLOSED" ? "أُغلق التصويت على هذا البند." : "لم يُفتح التصويت بعد."}
+                      </p>
                     )}
                   </CardContent>
                 </Card>

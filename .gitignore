@@ -30,7 +30,9 @@ yarn-error.log*
 .env.*
 .env*.local
 
-# database (seed recreates it)
+# database & private company document storage
+/data
+prisma/data
 prisma/dev.db
 prisma/dev.db-journal
 prisma/dist

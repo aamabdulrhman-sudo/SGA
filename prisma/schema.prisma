@@ -8,55 +8,114 @@ datasource db {
 }
 
 model Company {
-  id                String               @id @default(cuid())
-  name              String
-  slug              String               @unique
-  crNumber          String
-  logoUrl           String?
-  themeColor        String               @default("#0F172A")
-  createdAt         DateTime             @default(now())
-  assemblies        Assembly[]
+  id                   String               @id @default(cuid())
+  name                 String
+  slug                 String               @unique
+  crNumber             String
+  logoUrl              String?
+  themeColor           String               @default("#0F172A")
+  legalForm            String               @default("JOINT_STOCK") // JOINT_STOCK | LLC | SIMPLIFIED_JSC | PARTNERSHIP
+  boardName            String               @default("مجلس الإدارة")
+  assemblyBodyName     String               @default("جمعية المساهمين")
+  createdAt            DateTime             @default(now())
+  users                User[]
+  groups               CompanyGroup[]
+  assemblies           Assembly[]
   registerShareholders CompanyShareholder[]
+  governanceMembers    GovernanceMember[]
+  documents            CompanyDocument[]
+  minutes              MeetingMinutes[]
+  messages             InternalMessage[]
+  auditLogs            AuditLog[]
+}
+
+// المجموعات داخل حساب الشركة (مثل: مجلس الإدارة، جمعية المساهمين/الشركاء، لجنة المراجعة...)
+model CompanyGroup {
+  id          String            @id @default(cuid())
+  companyId   String
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String            // اسم المجموعة المخصص (مثلاً: مجلس الإدارة، جمعية المساهمين، لجنة المراجعة)
+  groupType   String            @default("CUSTOM") // BOARD | SHAREHOLDERS | PARTNERS | COMMITTEE | CUSTOM
+  description String?
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  members     GroupMembership[]
+  assemblies  Assembly[]
+  documents   CompanyDocument[]
+  messages    InternalMessage[]
+
+  @@index([companyId])
+}
+
+// عضوية المستخدم داخل مجموعة معينة ودوره فيها (بما في ذلك أمين سر المجموعة الخاص بها)
+model GroupMembership {
+  id            String       @id @default(cuid())
+  groupId       String
+  group         CompanyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberRole    String       @default("MEMBER") // SECRETARY | CHAIR | VICE_CHAIR | MEMBER | CEO | INTERNAL_AUDITOR | SHAREHOLDER | PARTNER | OBSERVER
+  positionTitle String?      // المسمى داخل المجموعة (مثلاً: أمين سر مجلس الإدارة، رئيس المجلس...)
+  votingWeight  Int          @default(1)
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@index([groupId, memberRole])
 }
 
 model Assembly {
-  id               String      @id @default(cuid())
+  id               String            @id @default(cuid())
   companyId        String
-  company          Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  groupId          String?
+  group            CompanyGroup?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
   title            String
-  type             String      @default("ORDINARY") // ORDINARY | EXTRAORDINARY
-  status           String      @default("DRAFT") // DRAFT | ACTIVE | CLOSED
+  type             String            @default("ORDINARY") // ORDINARY | EXTRAORDINARY | PARTNERS | BOARD | COMMITTEE
+  meetingMode      String            @default("INTERACTIVE") // INTERACTIVE | BROADCAST
+  status           String            @default("DRAFT") // DRAFT | ACTIVE | CLOSED
   scheduledAt      DateTime
+  location         String?           @default("عن بُعد عبر المنصة الإلكترونية")
   streamUrl        String?
-  internalLive     Boolean     @default(false) // بث داخلي من داخل المنصة (كاميرا ومايك المذيع عبر WebRTC/LiveKit)
-  quorumPercentage Int         @default(50)
+  internalLive     Boolean           @default(true)
+  quorumPercentage Int               @default(50)
   agendaItems      AgendaItem[]
   shareholders     Shareholder[]
   proxies          Proxy[]
   auditLogs        AuditLog[]
   chatMessages     ChatMessage[]
-  createdAt        DateTime    @default(now())
+  minutes          MeetingMinutes?
+  documents        CompanyDocument[]
+  createdAt        DateTime          @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([groupId])
 }
 
 model Shareholder {
-  id             String    @id @default(cuid())
-  assemblyId     String
-  assembly       Assembly  @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
-  name           String
-  nationalId     String
-  mobile         String?
-  email          String?
-  sharesCount    Int
-  isPresent      Boolean   @default(false)
-  attendedAt     DateTime?
-  votes          Vote[]
+  id                 String    @id @default(cuid())
+  assemblyId         String
+  assembly           Assembly  @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
+  userId             String?
+  name               String
+  nationalId         String
+  mobile             String?
+  email              String?
+  memberRole         String?
+  sharesCount        Int       @default(1)
+  isPresent          Boolean   @default(false)
+  attendedAt         DateTime?
+  votes              Vote[]
   proxiesAsPrincipal Proxy[]
+
+  @@index([assemblyId])
 }
 
 model Proxy {
-  id              String   @id @default(cuid())
+  id              String      @id @default(cuid())
   assemblyId      String
-  assembly        Assembly @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
+  assembly        Assembly    @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
   shareholderId   String
   shareholder     Shareholder @relation(fields: [shareholderId], references: [id], onDelete: Cascade)
   proxyName       String
@@ -64,30 +123,33 @@ model Proxy {
   proxyMobile     String?
   proxyEmail      String?
   documentUrl     String?
-  status          String   @default("PENDING") // PENDING | APPROVED | REJECTED | REVOKED
+  status          String      @default("PENDING") // PENDING | APPROVED | REJECTED | REVOKED
   rejectionReason String?
   approvedBy      String?
   approvedAt      DateTime?
-  createdAt       DateTime @default(now())
-  proxyAttended   Boolean  @default(false)
+  createdAt       DateTime    @default(now())
+  proxyAttended   Boolean     @default(false)
   proxyAttendedAt DateTime?
   votes           Vote[]
+
+  @@index([assemblyId])
 }
 
 model AgendaItem {
-  id             String   @id @default(cuid())
-  assemblyId     String
-  assembly       Assembly @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
-  orderIndex     Int
-  title          String
-  description    String?
-  votingType     String   @default("STANDARD") // STANDARD | CUMULATIVE
-  seatsCount     Int?
-  status         String   @default("DRAFT") // DRAFT | OPEN | CLOSED
-  quorumPercentage        Int?     // نصاب البند القانوني — يرث نصاب الجمعية إذا فُرغ
-  quorumPctAtOpen         Float?   // نسبة الحضور الفعلية لحظة فتح التصويت
-  quorumMetAtOpen         Boolean? // هل اكتمل نصاب البند عند فتحه
-  votes          Vote[]
+  id               String   @id @default(cuid())
+  assemblyId       String
+  assembly         Assembly @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
+  orderIndex       Int
+  title            String
+  description      String?
+  votingType       String   @default("STANDARD") // STANDARD | CUMULATIVE
+  seatsCount       Int?
+  candidatesJson   String?
+  status           String   @default("DRAFT") // DRAFT | OPEN | CLOSED
+  quorumPercentage Int?
+  quorumPctAtOpen  Float?
+  quorumMetAtOpen  Boolean?
+  votes            Vote[]
 }
 
 model Vote {
@@ -96,10 +158,10 @@ model Vote {
   agendaItem    AgendaItem  @relation(fields: [agendaItemId], references: [id], onDelete: Cascade)
   shareholderId String
   shareholder   Shareholder @relation(fields: [shareholderId], references: [id], onDelete: Cascade)
-  castByRole    String // SHAREHOLDER | PROXY
+  castByRole    String
   proxyId       String?
   proxy         Proxy?      @relation(fields: [proxyId], references: [id])
-  choice        String // APPROVE | REJECT | ABSTAIN | candidate name (cumulative)
+  choice        String
   sharesWeight  Int
   ipAddress     String?
   createdAt     DateTime    @default(now())
@@ -107,6 +169,8 @@ model Vote {
 
 model AuditLog {
   id         String    @id @default(cuid())
+  companyId  String?
+  company    Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   assemblyId String?
   assembly   Assembly? @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
   actorName  String
@@ -115,10 +179,14 @@ model AuditLog {
   details    String?
   ipAddress  String?
   timestamp  DateTime  @default(now())
+
+  @@index([companyId, timestamp])
+  @@index([assemblyId, timestamp])
 }
 
 model OtpCode {
   id         String   @id @default(cuid())
+  companyId  String?
   identifier String
   code       String
   expiresAt  DateTime
@@ -126,49 +194,228 @@ model OtpCode {
   createdAt  DateTime @default(now())
 }
 
-// سجل مساهمي الشركة المصدر — تُسحب منه نسخة لكل جمعية جديدة عند إنشائها
 model CompanyShareholder {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   companyId   String
-  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name        String
   nationalId  String
   mobile      String?
   email       String?
   sharesCount Int
-  createdAt   DateTime  @default(now())
+  createdAt   DateTime @default(now())
 
   @@unique([companyId, nationalId])
 }
 
-// Staff accounts: PLATFORM_MANAGER | SECRETARY
-model User {
-  id           String   @id @default(cuid())
-  username     String   @unique
-  name         String
-  nationalId   String   @unique
-  passwordHash String
-  role         String // PLATFORM_MANAGER | SECRETARY
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
+model GovernanceMember {
+  id             String    @id @default(cuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bodyType       String    // BOARD | PARTNERS_ASSEMBLY | COMMITTEE
+  name           String
+  positionTitle  String
+  memberCategory String    @default("MEMBER")
+  nationalId     String?
+  email          String?
+  mobile         String?
+  sharesOrQuota  Int?
+  votingWeight   Int       @default(1)
+  termStart      DateTime?
+  termEnd        DateTime?
+  isActive       Boolean   @default(true)
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+
+  @@index([companyId, bodyType])
 }
 
-// Key-value settings store (notification gateways: SMS / Email / WhatsApp)
+// حسابات المستخدمين — معزولة لكل شركة
+// الأدوار:
+//   PLATFORM_MANAGER   (مدير المنصة)
+//   COMPANY_ADMIN      (حساب الشركة الرئيسي / مدير حساب الشركة)
+//   GROUP_SECRETARY    (أمين سر خاص بمجموعة محددة داخل الشركة فقط)
+//   SECRETARY_GENERAL  (أمين السر الرئيسي للشركة)
+//   SECRETARY          (أمين سر عام للشركة)
+//   CEO                (الرئيس التنفيذي)
+//   INTERNAL_AUDITOR   (المراجع الداخلي)
+//   BOARD_MEMBER       (عضو مجلس الإدارة)
+//   SHAREHOLDER_MEMBER (عضو جمعية المساهمين / الشركاء)
+model User {
+  id                      String                     @id @default(cuid())
+  companyId               String?
+  company                 Company?                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  username                String                     @unique
+  name                    String
+  nationalId              String
+  email                   String?
+  mobile                  String?
+  title                   String?
+  passwordHash            String
+  role                    String
+  isActive                Boolean                    @default(true)
+  // التوقيع الإلكتروني المحفوظ في الملف الشخصي لاستخدامه بنقرة واحدة مستقبلاً
+  savedSignatureUrl       String?
+  savedSignatureUpdatedAt DateTime?
+  createdAt               DateTime                   @default(now())
+  groupMemberships        GroupMembership[]
+  governanceLinks         GovernanceMember[]
+  minutesSignatures       MinutesSignature[]
+  sentMessages            InternalMessage[]          @relation("SentMessages")
+  receivedMessages        InternalMessageRecipient[]
+
+  @@index([companyId])
+  @@unique([companyId, nationalId])
+}
+
+model MeetingMinutes {
+  id              String             @id @default(cuid())
+  assemblyId      String             @unique
+  assembly        Assembly           @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
+  companyId       String
+  company         Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  referenceNumber String?
+  title           String
+  locationOrMode  String             @default("عن بُعد عبر المنصة الإلكترونية")
+  openingText     String             @default("")
+  discussionsText String             @default("")
+  resolutionsText String             @default("")
+  closingText     String             @default("")
+  status          String             @default("DRAFT") // DRAFT | PENDING_SIGNATURES | FINALIZED
+  contentHash     String?
+  createdByName   String?
+  lockedAt        DateTime?
+  finalizedAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  signatures      MinutesSignature[]
+
+  @@index([companyId])
+}
+
+model MinutesSignature {
+  id                  String             @id @default(cuid())
+  minutesId           String
+  minutes             MeetingMinutes     @relation(fields: [minutesId], references: [id], onDelete: Cascade)
+  companyId           String
+  signerUserId        String?
+  signerUser          User?              @relation(fields: [signerUserId], references: [id], onDelete: SetNull)
+  signerShareholderId String?
+  signerName          String
+  signerRoleTitle     String
+  signerNationalId    String
+  status              String             @default("PENDING") // PENDING | SIGNED | DECLINED
+  signatureType       String?            // DRAWN | TYPED | SAVED
+  signatureDataUrl    String?
+  typedSignature      String?
+  verificationHash    String?
+  declineReason       String?
+  signedAt            DateTime?
+  ipAddress           String?
+  createdAt           DateTime           @default(now())
+  signSessions        SignatureSession[]
+
+  @@unique([minutesId, signerNationalId])
+  @@index([companyId, signerUserId])
+  @@index([companyId, signerNationalId])
+}
+
+// جلسة توقيع مؤقتة عبر QR Code بالجوال — صالحة لمرة واحدة وتنتهي تلقائياً بعد 15 دقيقة
+model SignatureSession {
+  id               String           @id @default(cuid())
+  token            String           @unique
+  companyId        String
+  minutesId        String
+  signatureId      String
+  signature        MinutesSignature @relation(fields: [signatureId], references: [id], onDelete: Cascade)
+  signerUserId     String?
+  signerName       String
+  signerRoleTitle  String
+  signerNationalId String
+  status           String           @default("PENDING") // PENDING | COMPLETED | EXPIRED
+  expiresAt        DateTime
+  completedAt      DateTime?
+  createdAt        DateTime         @default(now())
+
+  @@index([signatureId])
+  @@index([companyId])
+}
+
+// المراسلات الداخلية المعزولة بين حسابات نفس الشركة (فردية أو على مستوى المجموعة)
+model InternalMessage {
+  id           String                     @id @default(cuid())
+  companyId    String
+  company      Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  groupId      String?                    // إذا كانت رسالة جماعية لمجموعة محددة داخل الشركة
+  group        CompanyGroup?              @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  senderId     String
+  sender       User                       @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  subject      String
+  body         String
+  parentId     String?                    // للردود المتسلسلة داخل نفس المراسلة
+  attachmentId String?                    // مرفق اختياري من خزنة مستندات نفس الشركة
+  attachment   CompanyDocument?           @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+  createdAt    DateTime                   @default(now())
+  recipients   InternalMessageRecipient[]
+
+  @@index([companyId, createdAt])
+  @@index([groupId])
+  @@index([senderId])
+}
+
+model InternalMessageRecipient {
+  id          String          @id @default(cuid())
+  messageId   String
+  message     InternalMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   User            @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  isRead      Boolean         @default(false)
+  readAt      DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@unique([messageId, recipientId])
+  @@index([recipientId, isRead])
+}
+
+model CompanyDocument {
+  id             String            @id @default(cuid())
+  companyId      String
+  company        Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  groupId        String?
+  group          CompanyGroup?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  assemblyId     String?
+  assembly       Assembly?         @relation(fields: [assemblyId], references: [id], onDelete: SetNull)
+  category       String            @default("GOVERNANCE") // GOVERNANCE | MEETING_DOC | PROXY | MINUTES | FINANCIAL | MESSAGE_ATTACHMENT | LOGO
+  title          String
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  storagePath    String
+  uploadedByName String
+  uploadedByRole String
+  createdAt      DateTime          @default(now())
+  messages       InternalMessage[]
+
+  @@index([companyId, category])
+  @@index([groupId])
+  @@index([assemblyId])
+}
+
 model Setting {
   key   String @id
   value String
 }
 
-// دردشة الاستفسارات داخل البث المباشر للجمعية
 model ChatMessage {
-  id          String   @id @default(cuid())
-  assemblyId  String
-  assembly    Assembly @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
-  senderName  String
-  senderRole  String   // SHAREHOLDER | PROXY | SECRETARY | SECRETARY_GENERAL | PLATFORM_MANAGER
-  message     String
-  isStaffReply Boolean @default(false) // رد فريق العمل على استفسار المساهم
-  createdAt   DateTime @default(now())
+  id           String   @id @default(cuid())
+  assemblyId   String
+  assembly     Assembly @relation(fields: [assemblyId], references: [id], onDelete: Cascade)
+  senderName   String
+  senderRole   String
+  message      String
+  isStaffReply Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
   @@index([assemblyId, createdAt])
 }

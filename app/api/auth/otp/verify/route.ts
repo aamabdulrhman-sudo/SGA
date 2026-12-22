@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { resolveIdentifier, resolveStaff, createSession, logAudit } from "@/lib/auth";
+import { resolveIdentifier, resolveStaff, createSession, logAudit, type StaffRole } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
-  const { identifier, code } = await req.json();
+  const { identifier, code, companySlug } = await req.json();
   if (!identifier || !code) {
     return NextResponse.json({ error: "الرجاء إدخال رمز التحقق" }, { status: 400 });
   }
@@ -11,9 +11,15 @@ export async function POST(req: NextRequest) {
   const clean = identifier.trim();
   const demo = process.env.DEMO_MODE === "true";
 
-  const staff = await resolveStaff(clean);
+  const staff = await resolveStaff(clean, companySlug || undefined);
+  if (staff && "ambiguous" in staff && staff.ambiguous) {
+    return NextResponse.json(
+      { error: "رقم الهوية مرتبط بأكثر من شركة — الرجاء الدخول عبر رابط بوابة شركتك" },
+      { status: 400 }
+    );
+  }
   if (staff?.disabled) {
-    return NextResponse.json({ error: "هذا الحساب معطل — راجع مدير المنصة" }, { status: 403 });
+    return NextResponse.json({ error: "هذا الحساب معطل — راجع مدير الحساب" }, { status: 403 });
   }
 
   if (!demo || code !== "1234") {
@@ -32,24 +38,16 @@ export async function POST(req: NextRequest) {
     await prisma.otpCode.update({ where: { id: otp.id }, data: { used: true } });
   }
 
-  const resolved = await resolveIdentifier(clean);
+  const resolved = await resolveIdentifier(clean, companySlug || undefined);
   if (!resolved) {
     return NextResponse.json({ error: "الحساب غير موجود" }, { status: 404 });
   }
 
   let redirect = "/login";
   const auditAssemblyId: string | null = "assemblyId" in resolved ? (resolved.assemblyId ?? null) : null;
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
 
-  if (resolved.type === "PLATFORM_MANAGER" || resolved.type === "SECRETARY_GENERAL" || resolved.type === "SECRETARY") {
-    await createSession({
-      role: resolved.type,
-      name: resolved.name,
-      identifier: clean,
-      userId: resolved.userId,
-    });
-    await logAudit(null, resolved.name, resolved.type, "تسجيل دخول", "دخول فريق العمل عبر رمز التحقق");
-    redirect = "/admin";
-  } else if (resolved.type === "SHAREHOLDER") {
+  if (resolved.type === "SHAREHOLDER") {
     await createSession({
       role: "SHAREHOLDER",
       name: resolved.name,
@@ -57,15 +55,19 @@ export async function POST(req: NextRequest) {
       shareholderId: resolved.shareholderId,
       assemblyId: resolved.assemblyId,
       companyId: resolved.companyId,
+      companySlug: resolved.companySlug,
     });
     await logAudit(
       auditAssemblyId,
       resolved.name,
       "SHAREHOLDER",
       "تسجيل دخول مساهم",
-      `دخول عبر الهوية: ${clean}`
+      `دخول عبر الهوية: ${clean}`,
+      ip,
+      resolved.companyId
     );
-  } else {
+    redirect = resolved.companySlug ? `/c/${resolved.companySlug}` : "/";
+  } else if (resolved.type === "PROXY") {
     await createSession({
       role: "PROXY",
       name: resolved.name,
@@ -73,19 +75,42 @@ export async function POST(req: NextRequest) {
       proxyIds: resolved.proxyIds,
       assemblyId: resolved.assemblyId,
       companyId: resolved.companyId,
+      companySlug: resolved.companySlug,
     });
     await logAudit(
       auditAssemblyId,
       resolved.name,
       "PROXY",
       "تسجيل دخول مفوض",
-      `دخول المفوض عبر الهوية: ${clean}`
+      `دخول المفوض عبر الهوية: ${clean}`,
+      ip,
+      resolved.companyId
     );
-  }
-
-  if (resolved.companyId) {
-    const company = await prisma.company.findUnique({ where: { id: resolved.companyId } });
-    if (company) redirect = `/c/${company.slug}`;
+    redirect = resolved.companySlug ? `/c/${resolved.companySlug}` : "/";
+  } else {
+    // Platform manager or any company user role
+    const role = resolved.type as StaffRole;
+    if (role !== "PLATFORM_MANAGER" && (!resolved.companyId || !resolved.companySlug)) {
+      return NextResponse.json({ error: "هذا الحساب غير مرتبط بشركة صالحة" }, { status: 403 });
+    }
+    await createSession({
+      role,
+      name: resolved.name,
+      identifier: clean,
+      userId: resolved.userId,
+      companyId: resolved.companyId,
+      companySlug: resolved.companySlug,
+    });
+    await logAudit(
+      null,
+      resolved.name,
+      role,
+      "تسجيل دخول",
+      "دخول عبر رمز التحقق",
+      ip,
+      resolved.companyId ?? null
+    );
+    redirect = role === "PLATFORM_MANAGER" ? "/admin" : `/c/${resolved.companySlug}`;
   }
 
   return NextResponse.json({ ok: true, role: resolved.type, redirect });

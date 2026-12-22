@@ -1,21 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff } from "@/lib/auth";
+import { getSession, isStaff, canAccessCompany } from "@/lib/auth";
 
 const MAX_LEN = 500;
 const FLOOD_MS = 2000;
 
-/** التحقق أن الجلسة مخوّلة للدردشة في هذه الجمعية */
+/** التحقق أن الجلسة مخوّلة للدردشة في هذا الاجتماع وضمن نفس الشركة فقط */
 async function authorize(assemblyId: string) {
   const session = await getSession();
   if (!session) return { error: "يجب تسجيل الدخول", status: 401 as const };
-  if (isStaff(session.role)) {
-    const assembly = await prisma.assembly.findUnique({ where: { id: assemblyId } });
-    if (!assembly) return { error: "الجمعية غير موجودة", status: 404 as const };
-    return { session };
+
+  const assembly = await prisma.assembly.findUnique({ where: { id: assemblyId } });
+  if (!assembly) return { error: "الاجتماع غير موجود", status: 404 as const };
+
+  if (!canAccessCompany(session, assembly.companyId)) {
+    return { error: "غير مصرح — هذا الاجتماع تابع لشركة أخرى", status: 403 as const };
   }
-  if (session.assemblyId !== assemblyId) {
-    return { error: "غير مصرح — الجلسة غير مرتبطة بهذه الجمعية", status: 403 as const };
+  if ((session.role === "SHAREHOLDER" || session.role === "PROXY") && session.assemblyId !== assemblyId) {
+    return { error: "غير مصرح — الجلسة غير مرتبطة بهذا الاجتماع", status: 403 as const };
   }
   return { session };
 }
@@ -48,7 +50,6 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
   const session = auth.session!;
 
-  // حماية بسيطة من التكرار السريع
   const last = await prisma.chatMessage.findFirst({
     where: { assemblyId, senderName: session.name },
     orderBy: { createdAt: "desc" },

@@ -14,7 +14,23 @@ export type CompanyOption = {
   slug: string;
 };
 
-export default function AdminAssemblyForm({ companies }: { companies: CompanyOption[] }) {
+export type GroupOption = {
+  id: string;
+  name: string;
+  groupType: string;
+};
+
+export default function AdminAssemblyForm({
+  companies,
+  fixedCompanyId,
+  groups = [],
+  requireGroup = false,
+}: {
+  companies: CompanyOption[];
+  fixedCompanyId?: string;
+  groups?: GroupOption[];
+  requireGroup?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -29,19 +45,23 @@ export default function AdminAssemblyForm({ companies }: { companies: CompanyOpt
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          companyId: f.get("companyId"),
+          companyId: fixedCompanyId || f.get("companyId"),
+          groupId: f.get("groupId") || undefined,
           title: f.get("title"),
           type: f.get("type"),
+          meetingMode: f.get("meetingMode"),
           scheduledAt: f.get("scheduledAt"),
+          location: f.get("location"),
           quorumPercentage: f.get("quorumPercentage"),
           streamUrl: f.get("streamUrl"),
+          internalLive: true,
         }),
       });
       const data = await res.json();
       if (res.ok) {
         setMsg({
           ok: true,
-          text: `تم إنشاء الجمعية كمسودة${data.shareholdersPulled !== undefined ? ` — سُحب ${data.shareholdersPulled} مساهم من سجل الشركة تلقائياً` : ""} — يمكن تنشيطها من غرفة التحكم`,
+          text: `تم إنشاء الاجتماع كمسودة — تم سحب ${data.shareholdersPulled ?? 0} مشارك/مصوّت تلقائياً من المجموعة وسجلات الشركة`,
         });
         (e.target as HTMLFormElement).reset();
         router.refresh();
@@ -56,33 +76,62 @@ export default function AdminAssemblyForm({ companies }: { companies: CompanyOpt
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <CalendarPlus className="h-5 w-5 text-emerald-600" />
-          إنشاء جمعية عمومية جديدة
+          جدولة اجتماع أون لاين أو جمعية جديدة
         </CardTitle>
-        <CardDescription>تُنشأ الجمعية كمسودة — تُنشّط لاحقاً من غرفة التحكم بعد إضافة المساهمين والبنود</CardDescription>
+        <CardDescription>
+          اربط الاجتماع بإحدى مجموعات الشركة (مثل مجلس الإدارة أو جمعية المساهمين) — تُسحب قائمة الأعضاء تلقائياً مع قاعة اجتماع أون لاين مدمجة
+        </CardDescription>
       </CardHeader>
       <CardContent>
-        {companies.length === 0 ? (
-          <p className="text-sm text-slate-500">أضف شركة أولاً ثم يمكنك إنشاء جمعياتها.</p>
+        {companies.length === 0 && !fixedCompanyId ? (
+          <p className="text-sm text-slate-500">أضف شركة أولاً ثم يمكنك إنشاء اجتماعاتها.</p>
         ) : (
           <form onSubmit={onSubmit} className="grid md:grid-cols-3 gap-3 items-end">
+            {!fixedCompanyId && (
+              <div>
+                <Label>الشركة *</Label>
+                <Select name="companyId" required defaultValue={companies.length === 1 ? companies[0].id : ""}>
+                  <option value="" disabled>اختر الشركة...</option>
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            {groups.length > 0 && (
+              <div>
+                <Label>المجموعة {requireGroup ? "*" : "(مجلس الإدارة / الجمعية...)"}</Label>
+                <Select
+                  name="groupId"
+                  required={requireGroup}
+                  defaultValue={groups.length === 1 ? groups[0].id : ""}
+                >
+                  {!requireGroup && <option value="">عام على مستوى الشركة</option>}
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </Select>
+              </div>
+            )}
             <div>
-              <Label>الشركة *</Label>
-              <Select name="companyId" required defaultValue="">
-                <option value="" disabled>اختر الشركة...</option>
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
+              <Label>عنوان الاجتماع / الجمعية *</Label>
+              <Input name="title" required placeholder="اجتماع مجلس الإدارة رقم 1 / الجمعية العمومية 2026" />
+            </div>
+            <div>
+              <Label>نوع الاجتماع *</Label>
+              <Select name="type" defaultValue="BOARD">
+                <option value="BOARD">اجتماع مجلس الإدارة</option>
+                <option value="PARTNERS">اجتماع جمعية الشركاء</option>
+                <option value="ORDINARY">جمعية عمومية عادية</option>
+                <option value="EXTRAORDINARY">جمعية عمومية غير عادية</option>
+                <option value="COMMITTEE">اجتماع لجنة (مراجعة / ترشيحات...)</option>
               </Select>
             </div>
             <div>
-              <Label>عنوان الجمعية *</Label>
-              <Input name="title" required placeholder="الجمعية العمومية العادية 2026" />
-            </div>
-            <div>
-              <Label>نوع الجمعية *</Label>
-              <Select name="type" defaultValue="ORDINARY">
-                <option value="ORDINARY">عادية</option>
-                <option value="EXTRAORDINARY">غير عادية</option>
+              <Label>نمط الاجتماع الأون لاين</Label>
+              <Select name="meetingMode" defaultValue="INTERACTIVE">
+                <option value="INTERACTIVE">تفاعلي أون لاين (صوت وصورة للجميع)</option>
+                <option value="BROADCAST">بث مباشر (المذيع يبث والحضور يشاهدون)</option>
               </Select>
             </div>
             <div>
@@ -90,16 +139,20 @@ export default function AdminAssemblyForm({ companies }: { companies: CompanyOpt
               <Input name="scheduledAt" type="datetime-local" required dir="ltr" />
             </div>
             <div>
-              <Label>نسبة النصاب % *</Label>
+              <Label>نسبة النصاب القانوني % *</Label>
               <Input name="quorumPercentage" type="number" min={1} max={100} defaultValue={50} dir="ltr" />
             </div>
             <div>
-              <Label>رابط البث (اختياري)</Label>
-              <Input name="streamUrl" dir="ltr" placeholder="يوتيوب / زوم / تيمز / أي رابط بث" />
+              <Label>مكان / وسيلة الانعقاد</Label>
+              <Input name="location" defaultValue="عن بُعد عبر المنصة الإلكترونية" />
+            </div>
+            <div>
+              <Label>رابط بث خارجي إضافي (اختياري)</Label>
+              <Input name="streamUrl" dir="ltr" placeholder="Zoom / Teams / YouTube" />
             </div>
             <div className="md:col-span-3 flex justify-end">
               <Button type="submit" disabled={busy} className="bg-emerald-600 hover:bg-emerald-700">
-                {busy ? "..." : "إنشاء الجمعية"}
+                {busy ? "جارٍ الإنشاء..." : "إنشاء الاجتماع"}
               </Button>
             </div>
           </form>

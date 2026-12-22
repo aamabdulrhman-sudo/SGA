@@ -17,7 +17,7 @@ COPY . .
 RUN ./node_modules/.bin/prisma generate && \
     NODE_ENV=production npm run build && \
     chmod +x ./docker-entrypoint.sh && \
-    mkdir -p /app/data /app/public/uploads && \
+    mkdir -p /app/data /app/data/storage /app/public/uploads && \
     chown -R node:node /app/data /app/public/uploads /app/.next /app/node_modules
 
 ENV NODE_ENV=production

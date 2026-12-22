@@ -1,25 +1,25 @@
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
-import { getSession, isStaff } from "@/lib/auth";
+import { getSession, canAccessCompany, isCompanyUser, isPlatformManager } from "@/lib/auth";
 import PrintButton from "@/components/print-button";
 import { formatDateAr, formatWeight } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-/** كشف سجل مساهمي الشركة المصدر (بشعار الشركة) — لأعضاء فريق العمل فقط */
+/** كشف سجل مساهمي الشركة المصدر (بشعار الشركة) — معزول لمستخدمي نفس الشركة فقط */
 export default async function CompanyRegisterPrintPage({
   params,
 }: {
   params: { companyId: string };
 }) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) notFound();
+  if (!session || (!isCompanyUser(session.role) && !isPlatformManager(session.role))) notFound();
 
   const company = await prisma.company.findUnique({
     where: { id: params.companyId },
     include: { registerShareholders: { orderBy: { sharesCount: "desc" } } },
   });
-  if (!company) notFound();
+  if (!company || !canAccessCompany(session, company.id)) notFound();
 
   const totalShares = company.registerShareholders.reduce((a, s) => a + s.sharesCount, 0);
 

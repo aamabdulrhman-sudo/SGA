@@ -34,14 +34,14 @@ function SetupRedirect() {
   return null;
 }
 
-function LoginForm() {
+export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlug?: string; companyName?: string }) {
   const router = useRouter();
   const params = useSearchParams();
-  // تعقيم مسار الإعادة: مسار داخلي فقط (يبدأ بـ/ وليس //) لمنع فتح روابط خارجية
   const rawRedirect = params.get("redirect");
-  const redirectTo = rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : null;
+  const redirectTo =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : null;
 
-  const [tab, setTab] = useState<"otp" | "staff">("otp");
+  const [tab, setTab] = useState<"staff" | "otp">("staff");
   const [step, setStep] = useState<"id" | "otp">("id");
   const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
@@ -50,7 +50,6 @@ function LoginForm() {
   const [staffUser, setStaffUser] = useState("");
   const [staffPass, setStaffPass] = useState("");
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
   const otpRef = useRef<HTMLInputElement>(null);
 
@@ -60,14 +59,13 @@ function LoginForm() {
 
   async function requestCode() {
     setError("");
-    setInfo("");
     if (!identifier.trim()) return setError("الرجاء إدخال رقم الهوية أو السجل التجاري");
     setLoading(true);
     try {
       const res = await fetch("/api/auth/otp/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier }),
+        body: JSON.stringify({ identifier, companySlug: scopedCompanySlug }),
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "خطأ في الطلب");
@@ -86,11 +84,12 @@ function LoginForm() {
       const res = await fetch("/api/auth/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier, code }),
+        body: JSON.stringify({ identifier, code, companySlug: scopedCompanySlug }),
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "رمز غير صحيح");
       router.push(redirectTo || data.redirect || "/");
+      router.refresh();
     } finally {
       setLoading(false);
     }
@@ -104,11 +103,22 @@ function LoginForm() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier: staffUser, password: staffPass }),
+        body: JSON.stringify({
+          identifier: staffUser,
+          password: staffPass,
+          companySlug: scopedCompanySlug,
+        }),
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "بيانات غير صحيحة");
-      router.push(redirectTo && redirectTo.startsWith("/admin") ? redirectTo : data.redirect || "/admin");
+      const target =
+        data.role === "PLATFORM_MANAGER"
+          ? redirectTo || "/admin"
+          : redirectTo && data.companySlug && redirectTo.startsWith(`/c/${data.companySlug}`)
+          ? redirectTo
+          : data.redirect || "/";
+      router.push(target);
+      router.refresh();
     } finally {
       setLoading(false);
     }
@@ -128,29 +138,30 @@ function LoginForm() {
             <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center mb-2">
               <ShieldCheck className="h-7 w-7 text-emerald-600" />
             </div>
-            <CardTitle className="text-xl">تسجيل الدخول</CardTitle>
+            <CardTitle className="text-xl">
+              {companyName ? `دخول بوابة ${companyName}` : "تسجيل الدخول للمنصة"}
+            </CardTitle>
             <CardDescription>
-              {tab === "otp"
-                ? "للمساهمين والمفوضين — برقم الهوية ورمز التحقق"
-                : "لأماني السر ومديري المنصة — باسم المستخدم وكلمة المرور"}
+              {tab === "staff"
+                ? "لحسابات الشركات (مدير الشركة، أمناء السر، المراجع الداخلي، الرئيس التنفيذي، أعضاء المجلس والشركاء)"
+                : "للمساهمين والمفوضين — برقم الهوية ورمز التحقق (OTP)"}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {/* Tabs */}
             <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 mb-5">
               <button
-                onClick={() => { setTab("otp"); setError(""); setInfo(""); }}
-                className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-sm font-bold transition cursor-pointer ${tab === "otp" ? "bg-white shadow text-emerald-700" : "text-slate-500"}`}
+                onClick={() => { setTab("staff"); setError(""); setStep("id"); }}
+                className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-bold transition cursor-pointer ${tab === "staff" ? "bg-white shadow text-emerald-700" : "text-slate-500"}`}
+              >
+                <UserCog className="h-4 w-4" />
+                حسابات الشركات والمستخدمين
+              </button>
+              <button
+                onClick={() => { setTab("otp"); setError(""); }}
+                className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-bold transition cursor-pointer ${tab === "otp" ? "bg-white shadow text-emerald-700" : "text-slate-500"}`}
               >
                 <Smartphone className="h-4 w-4" />
                 رمز التحقق (OTP)
-              </button>
-              <button
-                onClick={() => { setTab("staff"); setError(""); setInfo(""); setStep("id"); }}
-                className={`flex items-center justify-center gap-1.5 rounded-md py-2 text-sm font-bold transition cursor-pointer ${tab === "staff" ? "bg-white shadow text-emerald-700" : "text-slate-500"}`}
-              >
-                <UserCog className="h-4 w-4" />
-                فريق العمل
               </button>
             </div>
 
@@ -173,7 +184,7 @@ function LoginForm() {
                 />
                 {error && <p className="text-red-600 text-sm text-center">{error}</p>}
                 <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={staffLogin} disabled={loading}>
-                  {loading ? "جارٍ الدخول..." : "دخول"}
+                  {loading ? "جارٍ الدخول..." : "تسجيل الدخول"}
                 </Button>
               </div>
             ) : step === "id" ? (
@@ -232,7 +243,7 @@ function LoginForm() {
           </CardContent>
         </Card>
         <p className="text-center text-xs text-slate-500 mt-4">
-          الدخول مشفر ومسجل في سجل التدقيق — أي محاولة دخول تُوثَّق بالوقت والتاريخ
+          كل شركة معزولة بالكامل — تُوجه تلقائياً إلى بوابة شركتك بعد الدخول
         </p>
       </div>
     </main>

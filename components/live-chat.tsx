@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Send, MessageSquare, ShieldCheck } from "lucide-react";
+import { ROLE_LABEL } from "@/lib/utils";
 
 export type ChatMessageDto = {
   id: string;
@@ -13,14 +14,6 @@ export type ChatMessageDto = {
   message: string;
   isStaffReply: boolean;
   createdAt: string;
-};
-
-const ROLE_LABEL: Record<string, string> = {
-  SHAREHOLDER: "مساهم",
-  PROXY: "مفوض",
-  SECRETARY: "أمين السر",
-  SECRETARY_GENERAL: "أمين السر العام",
-  PLATFORM_MANAGER: "مدير المنصة",
 };
 
 function timeLabel(iso: string) {
@@ -53,7 +46,7 @@ export default function LiveChat({
   const boxRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
-  const isStaff = ["SECRETARY", "SECRETARY_GENERAL", "PLATFORM_MANAGER"].includes(viewerRole);
+  const isStaff = ["COMPANY_ADMIN", "SECRETARY", "SECRETARY_GENERAL", "PLATFORM_MANAGER"].includes(viewerRole);
 
   const poll = useCallback(async () => {
     try {

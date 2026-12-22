@@ -1,17 +1,21 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff } from "@/lib/auth";
-import { ShieldAlert, ArrowRight, Building2, Users, CalendarDays } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import LogoAvatar from "@/components/logo-avatar";
-import CompanyRegisterManager from "@/components/company-register-manager";
-import AdminAssemblyForm from "@/components/admin-assembly-form";
-import SecretaryRoom from "@/components/rooms/secretary-room";
+import {
+  getSession,
+  canAccessCompany,
+  canManageCompany,
+  canManageCompanyUsers,
+  canViewAudit,
+  getSecretaryGroupIds,
+  isGroupSecretary,
+  isPlatformManager,
+  isCompanyUser,
+} from "@/lib/auth";
+import { ShieldAlert } from "lucide-react";
+import CompanyPortalClient from "@/components/company-portal-client";
 import ShareholderRoom from "@/components/rooms/shareholder-room";
 import ProxyRoom from "@/components/rooms/proxy-room";
-import { STATUS_LABEL, ASSEMBLY_TYPE_LABEL, formatDateAr, formatWeight } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -22,33 +26,47 @@ export default async function CompanyPortal({
 }) {
   const session = await getSession();
 
-  // بوابات الشركات محمية — الزائر غير المسجل يُحوَّل لصفحة الدخول مباشرة
   if (!session) {
-    redirect(`/login?redirect=/c/${params.slug}`);
+    redirect(`/c/${params.slug}/login?redirect=/c/${params.slug}`);
   }
 
   const company = await prisma.company.findUnique({
     where: { slug: params.slug },
     include: {
+      groups: { orderBy: { createdAt: "asc" } },
       assemblies: {
         orderBy: { createdAt: "desc" },
-        include: { _count: { select: { shareholders: true, agendaItems: true } } },
+        include: {
+          group: { select: { id: true, name: true } },
+          _count: { select: { shareholders: true, agendaItems: true } },
+          minutes: { include: { signatures: true } },
+        },
       },
       registerShareholders: { orderBy: { createdAt: "asc" } },
+      _count: {
+        select: {
+          users: true,
+          documents: { where: { category: { notIn: ["LOGO", "MESSAGE_ATTACHMENT"] } } },
+        },
+      },
     },
   });
   if (!company) notFound();
 
-  // المساهم والمفوض مقيّدان بجلسة شركتهم — لا يمكنهم دخول بوابات شركات أخرى
-  const scoped = session.role === "SHAREHOLDER" || session.role === "PROXY";
-  if (scoped && session.companyId !== company.id) {
-    return <AccessDenied text="جلسة الدخول الخاصة بك مقيدة بشركة أخرى — لا يمكنك الدخول إلى بوابة هذه الشركة." />;
+  if (!canAccessCompany(session, company.id)) {
+    return (
+      <AccessDenied
+        text="حسابك مقيد بشركة أخرى — لا يمكنك الدخول إلى بوابة أو بيانات هذه الشركة."
+        ownSlug={session.companySlug}
+      />
+    );
   }
 
-  // المساهم/المفوض: غرفته مباشرة حسب جمعيته المسجلة في الجلسة
   if (session.role === "SHAREHOLDER" && session.shareholderId) {
-    const assembly = company.assemblies.find((a) => a.id === session.assemblyId) || company.assemblies.find((a) => a.status === "ACTIVE");
-    if (!assembly) return <AccessDenied text="لا توجد جمعية مرتبطة بحسابك حالياً." />;
+    const assembly =
+      company.assemblies.find((a) => a.id === session.assemblyId) ||
+      company.assemblies.find((a) => a.status === "ACTIVE");
+    if (!assembly) return <AccessDenied text="لا يوجد اجتماع أو جمعية مرتبطة بحسابك حالياً." />;
     return (
       <ShareholderRoom
         assemblyId={assembly.id}
@@ -58,9 +76,12 @@ export default async function CompanyPortal({
       />
     );
   }
+
   if (session.role === "PROXY") {
-    const assembly = company.assemblies.find((a) => a.id === session.assemblyId) || company.assemblies.find((a) => a.status === "ACTIVE");
-    if (!assembly) return <AccessDenied text="لا توجد جمعية مرتبطة بحسابك حالياً." />;
+    const assembly =
+      company.assemblies.find((a) => a.id === session.assemblyId) ||
+      company.assemblies.find((a) => a.status === "ACTIVE");
+    if (!assembly) return <AccessDenied text="لا يوجد اجتماع أو جمعية مرتبطة بحسابك حالياً." />;
     return (
       <ProxyRoom
         assemblyId={assembly.id}
@@ -71,115 +92,130 @@ export default async function CompanyPortal({
     );
   }
 
-  // فريق العمل: لوحة إدارة الشركة (السجل + الجمعيات)
-  if (isStaff(session.role)) {
-    const registerTotal = company.registerShareholders.reduce((a, s) => a + s.sharesCount, 0);
+  if (isCompanyUser(session.role) || isPlatformManager(session.role)) {
+    const isGrpSec = isGroupSecretary(session.role);
+    const secGroupIds = isGrpSec ? await getSecretaryGroupIds(session) : [];
+    const secGroupSet = new Set(secGroupIds);
+    const companyWideManager = canManageCompany(session, company.id);
+
+    const visibleGroups = isGrpSec
+      ? company.groups.filter((g) => secGroupSet.has(g.id))
+      : company.groups;
+
+    const visibleAssemblies = isGrpSec
+      ? company.assemblies.filter((a) => a.groupId && secGroupSet.has(a.groupId))
+      : company.assemblies;
+
+    const [boardCount, partnersCount, unreadMessages, currentUser] = await Promise.all([
+      prisma.governanceMember.count({ where: { companyId: company.id, bodyType: "BOARD", isActive: true } }),
+      prisma.governanceMember.count({
+        where: { companyId: company.id, bodyType: "PARTNERS_ASSEMBLY", isActive: true },
+      }),
+      session.userId
+        ? prisma.internalMessageRecipient.count({
+            where: { recipientId: session.userId, isRead: false, message: { companyId: company.id } },
+          })
+        : Promise.resolve(0),
+      session.userId
+        ? prisma.user.findUnique({
+            where: { id: session.userId },
+            select: { savedSignatureUrl: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const assembliesDto = visibleAssemblies.map((a) => {
+      const pendingMySig =
+        a.minutes?.status === "PENDING_SIGNATURES" &&
+        a.minutes.signatures.some(
+          (s) =>
+            s.status === "PENDING" &&
+            ((session.userId && s.signerUserId === session.userId) ||
+              s.signerNationalId === session.identifier)
+        );
+      return {
+        id: a.id,
+        groupId: a.groupId,
+        groupName: a.group?.name || null,
+        title: a.title,
+        type: a.type,
+        meetingMode: a.meetingMode,
+        status: a.status,
+        scheduledAt: a.scheduledAt.toISOString(),
+        shareholdersCount: a._count.shareholders,
+        agendaCount: a._count.agendaItems,
+        minutesStatus: a.minutes?.status || null,
+        pendingMySignature: !!pendingMySig,
+        canManageThisMeeting: companyWideManager || (!!a.groupId && secGroupSet.has(a.groupId)),
+      };
+    });
+
+    const pendingSignaturesForMe = assembliesDto.filter((a) => a.pendingMySignature).length;
+
     return (
-      <main className="min-h-screen bg-slate-100 pb-20">
-        <header className="bg-navy-800 text-white">
-          <div className="max-w-6xl mx-auto px-4 py-5">
-            <Link href="/admin" className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white mb-2 w-fit">
-              <ArrowRight className="h-3.5 w-3.5" /> العودة للوحة الإدارة
-            </Link>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <LogoAvatar logoUrl={company.logoUrl} name={company.name} themeColor={company.themeColor} size={52} />
-                <div>
-                  <h1 className="font-extrabold text-xl">{company.name}</h1>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    س.ت: {company.crNumber} • المعرف: <span dir="ltr">{company.slug}</span>
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-4 text-sm">
-                <div className="flex items-center gap-1.5 text-slate-300">
-                  <Users className="h-4 w-4 text-emerald-400" />
-                  سجل الشركة: {company.registerShareholders.length} مساهم ({formatWeight(registerTotal)} سهم)
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-300">
-                  <CalendarDays className="h-4 w-4 text-emerald-400" />
-                  {company.assemblies.length} جمعية
-                </div>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        <div className="max-w-6xl mx-auto px-4 mt-5 space-y-5">
-          <CompanyRegisterManager
-            companyId={company.id}
-            companySlug={company.slug}
-            initialShareholders={company.registerShareholders.map((s) => ({
-              id: s.id,
-              name: s.name,
-              nationalId: s.nationalId,
-              mobile: s.mobile,
-              email: s.email,
-              sharesCount: s.sharesCount,
-            }))}
-          />
-
-          <AdminAssemblyForm companies={[{ id: company.id, name: company.name, slug: company.slug }]} />
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Building2 className="h-5 w-5 text-emerald-600" />
-                جمعيات الشركة
-              </CardTitle>
-              <CardDescription>كل جمعية تحتفظ بنسخة مستقلة من سجل المساهمين لحظة إنشائها — فتح غرفة التحكم لكل جمعية على حدة</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {company.assemblies.length === 0 && (
-                <p className="text-sm text-slate-500">لا توجد جمعيات — أنشئ جمعية من النموذج أعلاه وسيتم سحب سجل المساهمين إليها تلقائياً.</p>
-              )}
-              {company.assemblies.map((a) => (
-                <div key={a.id} className="border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-sm">{a.title}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      {ASSEMBLY_TYPE_LABEL[a.type]} • {formatDateAr(a.scheduledAt)} • {a._count.shareholders} مساهم • {a._count.agendaItems} بنود
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap justify-end">
-                    <Badge variant={a.status === "ACTIVE" ? "success" : "muted"}>{STATUS_LABEL[a.status]}</Badge>
-                    <Link
-                      href={`/c/${company.slug}/a/${a.id}`}
-                      className="text-xs font-bold text-emerald-700 hover:underline flex items-center gap-1"
-                    >
-                      غرفة التحكم <ArrowRight className="h-3 w-3 rotate-180" />
-                    </Link>
-                    <a href={`/print/shareholders/${a.id}`} target="_blank" className="text-xs font-semibold text-slate-500 hover:text-navy-800 hover:underline">
-                      كشف المساهمين PDF
-                    </a>
-                    <a href={`/print/minutes/${a.id}`} target="_blank" className="text-xs font-semibold text-slate-500 hover:text-navy-800 hover:underline">
-                      المحضر PDF
-                    </a>
-                    <a href={`/print/audit/${a.id}`} target="_blank" className="text-xs font-semibold text-slate-500 hover:text-navy-800 hover:underline">
-                      سجل التدقيق PDF
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
-      </main>
+      <CompanyPortalClient
+        company={{
+          id: company.id,
+          name: company.name,
+          slug: company.slug,
+          crNumber: company.crNumber,
+          logoUrl: company.logoUrl,
+          themeColor: company.themeColor,
+          legalForm: company.legalForm,
+          boardName: company.boardName,
+          assemblyBodyName: company.assemblyBodyName,
+        }}
+        session={{
+          userId: session.userId || "",
+          name: session.name,
+          role: session.role,
+          isPlatformManager: isPlatformManager(session.role),
+          isGroupSecretary: isGrpSec,
+          canManageMeetings: companyWideManager,
+          canCreateGroupMeetings: isGrpSec && secGroupIds.length > 0,
+          canManageUsers: canManageCompanyUsers(session, company.id),
+          canCreateCompanyAdmin: isPlatformManager(session.role) || session.role === "COMPANY_ADMIN",
+          canViewAudit: canViewAudit(session.role),
+          savedSignatureUrl: currentUser?.savedSignatureUrl || null,
+        }}
+        groups={visibleGroups.map((g) => ({ id: g.id, name: g.name, groupType: g.groupType }))}
+        assemblies={assembliesDto}
+        registerShareholders={company.registerShareholders.map((s) => ({
+          id: s.id,
+          name: s.name,
+          nationalId: s.nationalId,
+          mobile: s.mobile,
+          email: s.email,
+          sharesCount: s.sharesCount,
+        }))}
+        counts={{
+          users: company._count.users,
+          groups: visibleGroups.length,
+          boardMembers: boardCount,
+          partnersMembers: partnersCount,
+          documents: company._count.documents,
+          pendingSignaturesForMe,
+          unreadMessages,
+        }}
+      />
     );
   }
 
   return <AccessDenied text="دور حسابك لا يسمح بالدخول إلى بوابة الشركة." />;
 }
 
-function AccessDenied({ text }: { text: string }) {
+function AccessDenied({ text, ownSlug }: { text: string; ownSlug?: string }) {
   return (
     <main className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
       <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-8 max-w-md text-center">
-        <ShieldAlert className="h-12 w-12 mx-auto text-slate-300 mb-3" />
-        <h1 className="font-bold text-lg mb-1">وصول مرفوض</h1>
+        <ShieldAlert className="h-12 w-12 mx-auto text-red-400 mb-3" />
+        <h1 className="font-bold text-lg mb-1">وصول مرفوض — بوابة شركة معزولة</h1>
         <p className="text-sm text-slate-500 mb-5">{text}</p>
-        <Link href="/" className="bg-emerald-600 text-white font-bold px-6 py-2.5 rounded-lg text-sm">
-          العودة للرئيسية
+        <Link
+          href={ownSlug ? `/c/${ownSlug}` : "/"}
+          className="bg-emerald-600 text-white font-bold px-6 py-2.5 rounded-lg text-sm"
+        >
+          {ownSlug ? "الانتقال لبوابة شركتي" : "العودة للرئيسية"}
         </Link>
       </div>
     </main>

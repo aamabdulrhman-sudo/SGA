@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff } from "@/lib/auth";
+import { getSession, canAccessCompany, canViewAudit } from "@/lib/auth";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) {
+  if (!session || !canViewAudit(session.role)) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
   const assemblyId = req.nextUrl.searchParams.get("assemblyId");
@@ -21,6 +21,9 @@ export async function GET(req: NextRequest) {
     },
   });
   if (!assembly) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
+  if (!canAccessCompany(session, assembly.companyId)) {
+    return NextResponse.json({ error: "غير مصرح — هذا الكشف تابع لشركة أخرى" }, { status: 403 });
+  }
 
   const totalShares = assembly.shareholders.reduce((a, s) => a + s.sharesCount, 0);
 
@@ -30,14 +33,17 @@ export async function GET(req: NextRequest) {
     const attended = s.isPresent || viaProxy;
     return {
       "#": i + 1,
-      "اسم المساهم": s.name,
+      "الاسم": s.name,
+      "الصفة": s.memberRole || "مساهم",
       "رقم الهوية / السجل": s.nationalId,
       "الجوال": s.mobile || "-",
       "البريد الإلكتروني": s.email || "-",
-      "عدد الأسهم": s.sharesCount,
+      "الوزن / الأسهم": s.sharesCount,
       "نسبة التصويت %": totalShares ? ((s.sharesCount / totalShares) * 100).toFixed(2) : "0",
       "صفة الحضور": attended ? (viaProxy && !s.isPresent ? "حضور بالوكالة" : "حضور أصالة") : "غائب",
-      "المفوض بالوكالة": proxy ? `${proxy.proxyName} (${proxy.proxyNationalId}) — ${proxy.status === "APPROVED" ? "معتمد" : proxy.status === "PENDING" ? "قيد المراجعة" : "مرفوض"}` : "-",
+      "المفوض بالوكالة": proxy
+        ? `${proxy.proxyName} (${proxy.proxyNationalId}) — ${proxy.status === "APPROVED" ? "معتمد" : proxy.status === "PENDING" ? "قيد المراجعة" : "مرفوض"}`
+        : "-",
     };
   });
 

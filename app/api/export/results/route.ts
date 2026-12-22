@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff } from "@/lib/auth";
+import { getSession, canAccessCompany, canViewAudit } from "@/lib/auth";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) {
+  if (!session || !canViewAudit(session.role)) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
   const assemblyId = req.nextUrl.searchParams.get("assemblyId");
@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
     },
   });
   if (!assembly) return NextResponse.json({ error: "غير موجود" }, { status: 404 });
+  if (!canAccessCompany(session, assembly.companyId)) {
+    return NextResponse.json({ error: "غير مصرح — هذه النتائج تابعة لشركة أخرى" }, { status: 403 });
+  }
 
   const totalShares = assembly.shareholders.reduce((a, s) => a + s.sharesCount, 0);
   const sheets: { name: string; rows: Record<string, unknown>[] }[] = [];
@@ -36,12 +39,12 @@ export async function GET(req: NextRequest) {
         name: `بند ${item.orderIndex}`,
         rows: [
           { "البيان": "البند", "القيمة": `${item.orderIndex}. ${item.title}` },
-          { "البيان": "نوع التصويت", "القيمة": "اعتماد/رفض/تحفظ مرجّح بالأسهم" },
-          { "البيان": "إجمالي الأسهم المصوتة", "القيمة": cast },
+          { "البيان": "نوع التصويت", "القيمة": "اعتماد/رفض/تحفظ مرجّح" },
+          { "البيان": "إجمالي الأصوات المشاركة", "القيمة": cast },
           { "البيان": "نسبة المشاركة %", "القيمة": totalShares ? ((cast / totalShares) * 100).toFixed(2) : "0" },
-          { "البيان": "موافق (أسهم)", "القيمة": approve },
-          { "البيان": "غير موافق (أسهم)", "القيمة": reject },
-          { "البيان": "متحفظ (أسهم)", "القيمة": abstain },
+          { "البيان": "موافق", "القيمة": approve },
+          { "البيان": "غير موافق", "القيمة": reject },
+          { "البيان": "متحفظ", "القيمة": abstain },
           { "البيان": "النتيجة", "القيمة": approve > reject ? "تمت الموافقة" : "مرفوض" },
         ],
       });
@@ -55,7 +58,7 @@ export async function GET(req: NextRequest) {
       const rows = sorted.map(([name, shares], i) => ({
         "الترتيب": i + 1,
         "اسم المرشح": name,
-        "الأصوات المرجحة (أسهم)": shares,
+        "الأصوات المرجحة": shares,
         "النتيجة": i < seats ? "فائز" : "غير فائز",
       }));
       sheets.push({ name: `بند ${item.orderIndex}`, rows });

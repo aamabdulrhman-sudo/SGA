@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getSession, isStaff } from "@/lib/auth";
+import { getSession, canAccessCompany, canViewAudit } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import PrintButton from "@/components/print-button";
 import { ROLE_LABEL, formatDateAr } from "@/lib/utils";
@@ -12,13 +12,13 @@ export default async function AuditLogPrintPage({
   params: { assemblyId: string };
 }) {
   const session = await getSession();
-  if (!session || !isStaff(session.role)) notFound();
+  if (!session || !canViewAudit(session.role)) notFound();
 
   const assembly = await prisma.assembly.findUnique({
     where: { id: params.assemblyId },
     include: { company: true },
   });
-  if (!assembly) notFound();
+  if (!assembly || !canAccessCompany(session, assembly.companyId)) notFound();
 
   // سجل تدقيق هذه الجمعية فقط — لا تُخلط السجلات العامة أو سجلات الشركات الأخرى
   const logs = await prisma.auditLog.findMany({

@@ -4,23 +4,28 @@ import { resolveIdentifier, resolveStaff, logAudit } from "@/lib/auth";
 import { deliverOtp } from "@/lib/notifications";
 
 export async function POST(req: NextRequest) {
-  const { identifier } = await req.json();
+  const { identifier, companySlug } = await req.json();
   if (!identifier || typeof identifier !== "string") {
     return NextResponse.json({ error: "الرجاء إدخال رقم الهوية / السجل التجاري" }, { status: 400 });
   }
 
   const clean = identifier.trim();
 
-  // Disabled staff accounts are blocked entirely
-  const staff = await resolveStaff(clean);
+  const staff = await resolveStaff(clean, companySlug || undefined);
+  if (staff && "ambiguous" in staff && staff.ambiguous) {
+    return NextResponse.json(
+      { error: "رقم الهوية مرتبط بأكثر من شركة — الرجاء الدخول عبر رابط بوابة شركتك أو باسم المستخدم وكلمة المرور" },
+      { status: 400 }
+    );
+  }
   if (staff?.disabled) {
-    return NextResponse.json({ error: "هذا الحساب معطل — راجع مدير المنصة" }, { status: 403 });
+    return NextResponse.json({ error: "هذا الحساب معطل — راجع مدير الحساب" }, { status: 403 });
   }
 
-  const resolved = await resolveIdentifier(clean);
+  const resolved = await resolveIdentifier(clean, companySlug || undefined);
   if (!resolved) {
     return NextResponse.json(
-      { error: "لا يوجد حساب مرتبط بهذا الرقم في أي جمعية مسجلة" },
+      { error: "لا يوجد حساب مرتبط بهذا الرقم في هذه الشركة أو أي جمعية مسجلة" },
       { status: 404 }
     );
   }
@@ -28,31 +33,29 @@ export async function POST(req: NextRequest) {
   const code = Math.floor(1000 + Math.random() * 9000).toString();
   await prisma.otpCode.create({
     data: {
+      companyId: resolved.companyId ?? null,
       identifier: clean,
       code,
       expiresAt: new Date(Date.now() + 5 * 60 * 1000),
     },
   });
 
-  // Resolve contact info for OTP delivery
-  let contacts: { mobile?: string | null; email?: string | null } = {};
-  if (resolved.type === "SHAREHOLDER") {
-    const sh = await prisma.shareholder.findUnique({ where: { id: resolved.shareholderId! } });
-    contacts = { mobile: sh?.mobile, email: sh?.email };
-  } else if (resolved.type === "PROXY") {
-    const px = await prisma.proxy.findFirst({ where: { proxyNationalId: clean, status: "APPROVED" } });
-    contacts = { mobile: px?.proxyMobile, email: px?.proxyEmail };
-  }
+  const contacts = {
+    mobile: resolved.mobile ?? null,
+    email: resolved.email ?? null,
+  };
 
   const delivery = await deliverOtp(contacts, code);
 
   if (delivery.sent) {
     await logAudit(
-      resolved.assemblyId ?? null,
+      "assemblyId" in resolved ? (resolved.assemblyId ?? null) : null,
       resolved.name,
       resolved.type,
       "طلب رمز تحقق",
-      `أُرسل رمز التحقق عبر: ${delivery.channels.join(", ")}`
+      `أُرسل رمز التحقق عبر: ${delivery.channels.join(", ")}`,
+      undefined,
+      resolved.companyId ?? null
     );
     return NextResponse.json({
       ok: true,
