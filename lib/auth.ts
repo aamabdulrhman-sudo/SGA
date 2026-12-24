@@ -321,6 +321,16 @@ export async function resolveIdentifier(identifier: string, companySlug?: string
     orderBy: [{ assembly: { status: "asc" } }, { assembly: { createdAt: "desc" } }],
   });
   if (shareholder) {
+    let mobile = shareholder.mobile;
+    let email = shareholder.email;
+    if (!email || !mobile) {
+      const reg = await prisma.companyShareholder.findFirst({
+        where: { companyId: shareholder.assembly.companyId, nationalId: clean },
+        select: { email: true, mobile: true },
+      });
+      if (!email && reg?.email) email = reg.email;
+      if (!mobile && reg?.mobile) mobile = reg.mobile;
+    }
     return {
       type: "SHAREHOLDER" as const,
       name: shareholder.name,
@@ -328,8 +338,66 @@ export async function resolveIdentifier(identifier: string, companySlug?: string
       assemblyId: shareholder.assemblyId,
       companyId: shareholder.assembly.companyId,
       companySlug: shareholder.assembly.company.slug,
-      mobile: shareholder.mobile,
-      email: shareholder.email,
+      mobile,
+      email,
+    };
+  }
+
+  // Fallback: المساهم مسجل في سجل مساهمي الشركة (حتى لو لم يُنسخ بعد لاجتماع أو أُضيف بعد إنشاء الجمعية)
+  const companyShareholder = await prisma.companyShareholder.findFirst({
+    where: {
+      nationalId: clean,
+      ...(scopedCompanyId ? { companyId: scopedCompanyId } : {}),
+    },
+    include: { company: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (companyShareholder) {
+    // البحث عن جمعية مفتوحة أو مسودة للشركة لربط المساهم تلقائياً
+    const openAssembly = await prisma.assembly.findFirst({
+      where: {
+        companyId: companyShareholder.companyId,
+        type: { in: ["ORDINARY", "EXTRAORDINARY", "PARTNERS"] },
+        status: { in: ["ACTIVE", "DRAFT"] },
+      },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    });
+
+    let linkedShareholderId: string | undefined;
+    let linkedAssemblyId: string | undefined;
+    if (openAssembly) {
+      const existingInAsm = await prisma.shareholder.findFirst({
+        where: { assemblyId: openAssembly.id, nationalId: clean },
+      });
+      if (existingInAsm) {
+        linkedShareholderId = existingInAsm.id;
+        linkedAssemblyId = openAssembly.id;
+      } else {
+        const created = await prisma.shareholder.create({
+          data: {
+            assemblyId: openAssembly.id,
+            name: companyShareholder.name,
+            nationalId: companyShareholder.nationalId,
+            mobile: companyShareholder.mobile,
+            email: companyShareholder.email,
+            memberRole: openAssembly.type === "PARTNERS" ? "شريك" : "مساهم",
+            sharesCount: companyShareholder.sharesCount,
+          },
+        });
+        linkedShareholderId = created.id;
+        linkedAssemblyId = openAssembly.id;
+      }
+    }
+
+    return {
+      type: "SHAREHOLDER" as const,
+      name: companyShareholder.name,
+      shareholderId: linkedShareholderId,
+      assemblyId: linkedAssemblyId,
+      companyId: companyShareholder.companyId,
+      companySlug: companyShareholder.company.slug,
+      mobile: companyShareholder.mobile,
+      email: companyShareholder.email,
     };
   }
 

@@ -62,11 +62,35 @@ export default async function CompanyPortal({
     );
   }
 
-  if (session.role === "SHAREHOLDER" && session.shareholderId) {
+  if (session.role === "SHAREHOLDER") {
     const assembly =
       company.assemblies.find((a) => a.id === session.assemblyId) ||
-      company.assemblies.find((a) => a.status === "ACTIVE");
-    if (!assembly) return <AccessDenied text="لا يوجد اجتماع أو جمعية مرتبطة بحسابك حالياً." />;
+      company.assemblies.find(
+        (a) =>
+          ["ORDINARY", "EXTRAORDINARY", "PARTNERS"].includes(a.type) &&
+          (a.status === "ACTIVE" || a.status === "DRAFT")
+      );
+    if (!assembly || !session.shareholderId) {
+      return (
+        <main className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-8 max-w-md text-center space-y-3">
+            <h1 className="font-extrabold text-lg text-navy-800">مرحباً {session.name}</h1>
+            <p className="text-sm text-slate-600 leading-7">
+              حسابك مسجل كمساهم في <strong>{company.name}</strong>، ولا توجد جمعية عمومية مفتوحة حالياً.
+              بمجرد فتح الجمعية من إدارة الشركة ستتمكن من الدخول والحضور والتصويت من هنا مباشرة.
+            </p>
+            <div className="pt-2">
+              <Link
+                href={`/c/${company.slug}/login`}
+                className="inline-block bg-navy-800 text-white font-bold px-5 py-2.5 rounded-lg text-sm"
+              >
+                العودة لصفحة الدخول
+              </Link>
+            </div>
+          </div>
+        </main>
+      );
+    }
     return (
       <ShareholderRoom
         assemblyId={assembly.id}

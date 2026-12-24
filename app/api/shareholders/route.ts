@@ -37,6 +37,36 @@ export async function POST(req: NextRequest) {
       sharesCount: Number(sharesCount),
     },
   });
+
+  // مزامنة تلقائية للجمعيات القائمة غير المغلقة في نفس الشركة
+  const openAssemblies = await prisma.assembly.findMany({
+    where: {
+      companyId: targetCompanyId,
+      type: { in: ["ORDINARY", "EXTRAORDINARY", "PARTNERS"] },
+      status: { in: ["ACTIVE", "DRAFT"] },
+    },
+    select: { id: true, type: true },
+  });
+  for (const asm of openAssemblies) {
+    const exists = await prisma.shareholder.findFirst({
+      where: { assemblyId: asm.id, nationalId: sh.nationalId },
+      select: { id: true },
+    });
+    if (!exists) {
+      await prisma.shareholder.create({
+        data: {
+          assemblyId: asm.id,
+          name: sh.name,
+          nationalId: sh.nationalId,
+          mobile: sh.mobile,
+          email: sh.email,
+          memberRole: asm.type === "PARTNERS" ? "شريك" : "مساهم",
+          sharesCount: sh.sharesCount,
+        },
+      });
+    }
+  }
+
   await logAudit(
     null,
     session.name,
@@ -149,6 +179,73 @@ export async function PUT(req: NextRequest) {
   );
 
   return NextResponse.json({ ok: true, imported, errors: errors.slice(0, 20) });
+}
+
+/** Update a shareholder in the company register (and sync contact info to open assemblies) */
+export async function PATCH(req: NextRequest) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+  }
+  const { id, name, mobile, email, sharesCount } = await req.json();
+  if (!id) {
+    return NextResponse.json({ error: "معرّف المساهم مطلوب" }, { status: 400 });
+  }
+  const sh = await prisma.companyShareholder.findUnique({ where: { id }, include: { company: true } });
+  if (!sh) {
+    return NextResponse.json({ error: "المساهم غير موجود في السجل" }, { status: 404 });
+  }
+  if (!canManageCompany(session, sh.companyId)) {
+    return NextResponse.json({ error: "غير مصرح بتعديل مساهمي شركة أخرى" }, { status: 403 });
+  }
+
+  const nextName = name?.trim() || sh.name;
+  const nextMobile = mobile !== undefined ? mobile?.trim() || null : sh.mobile;
+  const nextEmail = email !== undefined ? email?.trim() || null : sh.email;
+  const nextShares = sharesCount !== undefined && Number(sharesCount) > 0 ? Number(sharesCount) : sh.sharesCount;
+
+  const updated = await prisma.companyShareholder.update({
+    where: { id: sh.id },
+    data: {
+      name: nextName,
+      mobile: nextMobile,
+      email: nextEmail,
+      sharesCount: nextShares,
+    },
+  });
+
+  // تحديث بيانات التواصل والأسهم في الجمعيات المفتوحة/المسودة لنفس الشركة
+  const openAssemblies = await prisma.assembly.findMany({
+    where: {
+      companyId: sh.companyId,
+      status: { in: ["ACTIVE", "DRAFT"] },
+    },
+    select: { id: true },
+  });
+  if (openAssemblies.length > 0) {
+    await prisma.shareholder.updateMany({
+      where: {
+        assemblyId: { in: openAssemblies.map((a) => a.id) },
+        nationalId: sh.nationalId,
+      },
+      data: {
+        name: updated.name,
+        mobile: updated.mobile,
+        email: updated.email,
+      },
+    });
+  }
+
+  await logAudit(
+    null,
+    session.name,
+    session.role,
+    "تحديث بيانات مساهم",
+    `${updated.name} (هوية: ${updated.nationalId}) — البريد: ${updated.email || "غير محدد"} — الشركة: ${sh.company.name}`,
+    undefined,
+    sh.companyId
+  );
+  return NextResponse.json({ ok: true });
 }
 
 /** Remove a shareholder from the company register (strictly company-scoped) */
