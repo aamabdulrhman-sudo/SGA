@@ -46,6 +46,7 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
   const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
   const [sentVia, setSentVia] = useState<string | null>(null);
+  const [maskedEmail, setMaskedEmail] = useState<string | null>(null);
   const [roleName, setRoleName] = useState("");
   const [staffUser, setStaffUser] = useState("");
   const [staffPass, setStaffPass] = useState("");
@@ -69,7 +70,8 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
       });
       const data = await res.json();
       if (!res.ok) return setError(data.error || "خطأ في الطلب");
-      setSentVia(data.demoCode ? "DEMO" : data.sentVia?.join(", ") || null);
+      setSentVia(data.demoCode ? "DEMO" : data.sentVia?.join("، ") || null);
+      setMaskedEmail(data.maskedEmail || null);
       setRoleName(data.name || "");
       setStep("otp");
     } finally {
@@ -144,7 +146,7 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
             <CardDescription>
               {tab === "staff"
                 ? "لحسابات الشركات (مدير الشركة، أمناء السر، المراجع الداخلي، الرئيس التنفيذي، أعضاء المجلس والشركاء)"
-                : "للمساهمين والمفوضين — برقم الهوية ورمز التحقق (OTP)"}
+                : "للمساهمين والمفوضين — برقم الهوية ورمز التحقق (OTP) عبر البريد الإلكتروني"}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -214,6 +216,13 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
                         استخدم 1234
                       </div>
                     </>
+                  ) : maskedEmail ? (
+                    <>
+                      تم إرسال رمز التحقق إلى <strong>{roleName}</strong> على البريد الإلكتروني:
+                      <div className="font-bold text-emerald-700 mt-1" dir="ltr">
+                        {maskedEmail}
+                      </div>
+                    </>
                   ) : (
                     <>تم إرسال رمز التحقق إلى {roleName} عبر: <strong>{sentVia}</strong></>
                   )}
@@ -232,12 +241,23 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
                 <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={verify} disabled={loading || code.length < 4}>
                   {loading ? "جارٍ التحقق..." : "تحقق ودخول"}
                 </Button>
-                <button
-                  onClick={() => { setStep("id"); setCode(""); setError(""); setSentVia(null); }}
-                  className="text-sm text-slate-500 hover:text-navy-800 w-full text-center cursor-pointer"
-                >
-                  تغيير رقم الهوية
-                </button>
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={requestCode}
+                    className="text-emerald-700 hover:underline font-semibold cursor-pointer"
+                  >
+                    إعادة إرسال الرمز
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setStep("id"); setCode(""); setError(""); setSentVia(null); setMaskedEmail(null); }}
+                    className="text-slate-500 hover:text-navy-800 cursor-pointer"
+                  >
+                    تغيير رقم الهوية
+                  </button>
+                </div>
               </div>
             )}
           </CardContent>

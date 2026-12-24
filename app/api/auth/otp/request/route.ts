@@ -30,6 +30,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let companyName: string | null = null;
+  if (resolved.companyId) {
+    const co = await prisma.company.findUnique({
+      where: { id: resolved.companyId },
+      select: { name: true },
+    });
+    companyName = co?.name || null;
+  }
+
   const code = Math.floor(1000 + Math.random() * 9000).toString();
   await prisma.otpCode.create({
     data: {
@@ -43,6 +52,8 @@ export async function POST(req: NextRequest) {
   const contacts = {
     mobile: resolved.mobile ?? null,
     email: resolved.email ?? null,
+    name: resolved.name ?? null,
+    companyName,
   };
 
   const delivery = await deliverOtp(contacts, code);
@@ -53,7 +64,7 @@ export async function POST(req: NextRequest) {
       resolved.name,
       resolved.type,
       "طلب رمز تحقق",
-      `أُرسل رمز التحقق عبر: ${delivery.channels.join(", ")}`,
+      `أُرسل رمز التحقق عبر: ${delivery.channelLabels.join("، ")}${delivery.maskedEmail ? ` (${delivery.maskedEmail})` : ""}`,
       undefined,
       resolved.companyId ?? null
     );
@@ -61,8 +72,11 @@ export async function POST(req: NextRequest) {
       ok: true,
       role: resolved.type,
       name: resolved.name,
-      sentVia: delivery.channels,
-      hint: `تم إرسال رمز التحقق عبر: ${delivery.channels.join(", ")}`,
+      sentVia: delivery.channelLabels,
+      maskedEmail: delivery.maskedEmail || null,
+      hint: delivery.maskedEmail
+        ? `تم إرسال رمز التحقق إلى بريدك الإلكتروني: ${delivery.maskedEmail}`
+        : `تم إرسال رمز التحقق عبر: ${delivery.channelLabels.join("، ")}`,
     });
   }
 
@@ -77,8 +91,28 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  if (delivery.missingEmailForEmailOnly) {
+    return NextResponse.json(
+      {
+        error:
+          "لا يوجد بريد إلكتروني مسجّل لهذا الحساب — الرجاء التواصل مع مدير الشركة أو أمين السر لإضافة بريدك الإلكتروني في سجل المساهمين/المستخدمين",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (delivery.anyChannelEnabled && delivery.lastError) {
+    return NextResponse.json(
+      {
+        error:
+          "تعذر إرسال رمز التحقق عبر البريد الإلكتروني حالياً — يرجى إبلاغ مدير المنصة لمراجعة إعدادات SMTP في الإعدادات",
+      },
+      { status: 502 }
+    );
+  }
+
   return NextResponse.json(
-    { error: "خدمة إرسال رموز التحقق غير مهيأة — راجع مدير المنصة لإعداد بوابة الرسائل (SMS / البريد / واتساب)" },
+    { error: "خدمة إرسال رموز التحقق غير مهيأة — راجع مدير المنصة لإعداد البريد الإلكتروني (SMTP) من صفحة الإعدادات" },
     { status: 503 }
   );
 }
