@@ -2,9 +2,27 @@ import "server-only";
 import { SignJWT } from "jose";
 import { isStaff, isGroupSecretary, type SessionData } from "./auth";
 
-export const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY || "";
-export const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || "";
-const INTERNAL_URL = process.env.LIVEKIT_INTERNAL_URL || "http://livekit:7880";
+export const LIVEKIT_API_KEY = (process.env.LIVEKIT_API_KEY || "").trim();
+export const LIVEKIT_API_SECRET = (process.env.LIVEKIT_API_SECRET || "").trim();
+
+function configuredPublicUrl() {
+  return (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || "").trim().replace(/\/$/, "");
+}
+
+function internalApiUrl() {
+  const explicit = (process.env.LIVEKIT_INTERNAL_URL || "").trim();
+  if (explicit) {
+    return explicit.replace(/^wss:\/\//i, "https://").replace(/^ws:\/\//i, "http://").replace(/\/$/, "");
+  }
+  const pub = configuredPublicUrl();
+  if (/^wss?:\/\//i.test(pub)) {
+    return pub.replace(/^wss:\/\//i, "https://").replace(/^ws:\/\//i, "http://");
+  }
+  if (/^https?:\/\//i.test(pub)) {
+    return pub;
+  }
+  return "http://livekit:7880";
+}
 
 /** هل الاجتماع/البث الداخلي مفعّل في هذه النسخة؟ */
 export function livekitEnabled() {
@@ -18,7 +36,10 @@ export function roomNameFor(companyId: string, assemblyId: string) {
 
 /** عنوان خادم البث للاتصال من المتصفح */
 export function publicWsUrl(req: { headers: { get(name: string): string | null } }) {
-  if (process.env.LIVEKIT_PUBLIC_URL) return process.env.LIVEKIT_PUBLIC_URL;
+  const pub = configuredPublicUrl();
+  if (pub) {
+    return pub.replace(/^https:\/\//i, "wss://").replace(/^http:\/\//i, "ws://");
+  }
   const proto = req.headers.get("x-forwarded-proto") || "http";
   const host = req.headers.get("host") || "localhost:3000";
   const hostname = host.split(":")[0];
@@ -90,7 +111,7 @@ async function roomService<T = any>(
 ): Promise<T | null> {
   try {
     const token = await serviceToken(room);
-    const res = await fetch(`${INTERNAL_URL}/twirp/livekit.RoomService/${method}`, {
+    const res = await fetch(`${internalApiUrl()}/twirp/livekit.RoomService/${method}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
