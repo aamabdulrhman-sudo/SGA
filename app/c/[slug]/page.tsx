@@ -106,7 +106,7 @@ export default async function CompanyPortal({
       ? company.assemblies.filter((a) => a.groupId && secGroupSet.has(a.groupId))
       : company.assemblies;
 
-    const [boardCount, partnersCount, unreadMessages, currentUser] = await Promise.all([
+    const [boardCount, partnersCount, unreadMessages, currentUser, reportsCount, pendingReportsForMe] = await Promise.all([
       prisma.governanceMember.count({ where: { companyId: company.id, bodyType: "BOARD", isActive: true } }),
       prisma.governanceMember.count({
         where: { companyId: company.id, bodyType: "PARTNERS_ASSEMBLY", isActive: true },
@@ -122,6 +122,23 @@ export default async function CompanyPortal({
             select: { savedSignatureUrl: true },
           })
         : Promise.resolve(null),
+      prisma.annualReport.count({
+        where: {
+          companyId: company.id,
+          ...(isGrpSec ? { groupId: { in: secGroupIds } } : {}),
+        },
+      }),
+      prisma.annualReport.count({
+        where: {
+          companyId: company.id,
+          status: "PENDING_SIGNATURE",
+          signatureStatus: { not: "SIGNED" },
+          OR: [
+            ...(session.userId ? [{ signerUserId: session.userId }] : []),
+            { signerNationalId: session.identifier },
+          ],
+        },
+      }),
     ]);
 
     const assembliesDto = visibleAssemblies.map((a) => {
@@ -196,6 +213,8 @@ export default async function CompanyPortal({
           documents: company._count.documents,
           pendingSignaturesForMe,
           unreadMessages,
+          annualReports: reportsCount,
+          pendingReportsForMe,
         }}
       />
     );

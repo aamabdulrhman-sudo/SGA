@@ -73,9 +73,23 @@ export const STATUS_LABEL: Record<string, string> = {
   REJECTED: "مرفوض",
   REVOKED: "ملغي",
   PENDING_SIGNATURES: "بانتظار توقيع الأطراف",
+  PENDING_SIGNATURE: "بانتظار توقيع الرئيس",
+  ISSUED: "تقرير نهائي صادر وموقّع",
   FINALIZED: "معتمد وموقّع بالكامل",
   SIGNED: "تم التوقيع",
-  DECLINED: "مرفوض التوقيع",
+  DECLINED: "مرفوض / معاد للتعديل",
+};
+
+export const RECOMMENDATION_STATUS_LABEL: Record<string, string> = {
+  ADOPTED: "معتمدة",
+  IN_PROGRESS: "قيد التنفيذ",
+  COMPLETED: "منفذة",
+  DEFERRED: "مؤجلة",
+};
+
+export const REPORT_BODY_TYPE_LABEL: Record<string, string> = {
+  BOARD: "مجلس الإدارة",
+  COMMITTEE: "لجنة منبثقة",
 };
 
 export const CHOICE_LABEL: Record<string, string> = {

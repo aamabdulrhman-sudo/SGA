@@ -25,6 +25,7 @@ model Company {
   governanceMembers    GovernanceMember[]
   documents            CompanyDocument[]
   minutes              MeetingMinutes[]
+  annualReports        AnnualReport[]
   messages             InternalMessage[]
   auditLogs            AuditLog[]
 }
@@ -43,6 +44,7 @@ model CompanyGroup {
   assemblies  Assembly[]
   documents   CompanyDocument[]
   messages    InternalMessage[]
+  reports     AnnualReport[]
 
   @@index([companyId])
 }
@@ -262,6 +264,7 @@ model User {
   groupMemberships        GroupMembership[]
   governanceLinks         GovernanceMember[]
   minutesSignatures       MinutesSignature[]
+  signedAnnualReports     AnnualReport[]             @relation("AnnualReportSigner")
   sentMessages            InternalMessage[]          @relation("SentMessages")
   receivedMessages        InternalMessageRecipient[]
   profileSignSessions     ProfileSignatureSession[]
@@ -356,6 +359,69 @@ model ProfileSignatureSession {
   createdAt   DateTime  @default(now())
 
   @@index([userId])
+}
+
+// التقارير السنوية لمجلس الإدارة واللجان المنبثقة — تُسحب توصياتها من المحاضر وتُوقّع من رئيس المجلس أو رئيس اللجنة
+model AnnualReport {
+  id                  String                    @id @default(cuid())
+  companyId           String
+  company             Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  groupId             String?
+  group               CompanyGroup?             @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  bodyType            String                    @default("BOARD") // BOARD | COMMITTEE
+  bodyName            String                    // اسم المجلس أو اللجنة (مثل: مجلس الإدارة، لجنة المراجعة)
+  fiscalYear          Int
+  referenceNumber     String?
+  title               String
+  executiveSummary    String                    @default("")
+  meetingsSummary     String                    @default("")
+  recommendationsJson String                    @default("[]") // مصفوفة التوصيات المسحوبة من المحاضر والقابلة للتعديل
+  conclusionText      String                    @default("")
+  status              String                    @default("DRAFT") // DRAFT | PENDING_SIGNATURE | ISSUED
+  contentHash         String?
+  // توقيع رئيس مجلس الإدارة أو رئيس اللجنة (إلزامي لإصدار التقرير النهائي)
+  signerUserId        String?
+  signerUser          User?                     @relation("AnnualReportSigner", fields: [signerUserId], references: [id], onDelete: SetNull)
+  signerName          String?
+  signerRoleTitle     String?                   // رئيس مجلس الإدارة | رئيس اللجنة
+  signerNationalId    String?
+  signatureStatus     String                    @default("PENDING") // PENDING | SIGNED | DECLINED
+  signatureType       String?                   // DRAWN | TYPED | SAVED
+  signatureDataUrl    String?
+  typedSignature      String?
+  verificationHash    String?
+  declineReason       String?
+  signedAt            DateTime?
+  signedIp            String?
+  createdByName       String?
+  lockedAt            DateTime?
+  issuedAt            DateTime?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  signSessions        AnnualReportSignSession[]
+
+  @@index([companyId, fiscalYear])
+  @@index([groupId])
+}
+
+// جلسة مؤقتة عبر QR Code بالجوال لتوقيع رئيس المجلس أو رئيس اللجنة على التقرير السنوي
+model AnnualReportSignSession {
+  id               String       @id @default(cuid())
+  token            String       @unique
+  companyId        String
+  reportId         String
+  report           AnnualReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  signerUserId     String?
+  signerName       String
+  signerRoleTitle  String
+  signerNationalId String
+  status           String       @default("PENDING") // PENDING | COMPLETED | EXPIRED
+  expiresAt        DateTime
+  completedAt      DateTime?
+  createdAt        DateTime     @default(now())
+
+  @@index([reportId])
+  @@index([companyId])
 }
 
 // المراسلات الداخلية المعزولة بين حسابات نفس الشركة (فردية أو على مستوى المجموعة)

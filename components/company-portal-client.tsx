@@ -14,6 +14,7 @@ import AdminAssemblyActions from "@/components/admin-assembly-actions";
 import GovernanceManager from "@/components/governance-manager";
 import GroupsManager from "@/components/groups-manager";
 import InternalMessages from "@/components/internal-messages";
+import AnnualReportsManager from "@/components/annual-reports-manager";
 import DocumentVault from "@/components/document-vault";
 import StaffUsersManager from "@/components/staff-users-manager";
 import SignaturePad, { type SignatureValue } from "@/components/signature-pad";
@@ -46,6 +47,7 @@ import {
   QrCode,
   Smartphone,
   RefreshCw,
+  BookOpenCheck,
 } from "lucide-react";
 
 type AssemblySummary = {
@@ -100,6 +102,8 @@ type PortalProps = {
     documents: number;
     pendingSignaturesForMe: number;
     unreadMessages: number;
+    annualReports: number;
+    pendingReportsForMe: number;
   };
 };
 
@@ -252,6 +256,13 @@ export default function CompanyPortalClient({
       icon: FileSignature,
       badge: counts.pendingSignaturesForMe > 0 ? counts.pendingSignaturesForMe : undefined,
       badgeUrgent: counts.pendingSignaturesForMe > 0,
+    },
+    {
+      key: "reports",
+      label: "التقارير السنوية",
+      icon: BookOpenCheck,
+      badge: counts.pendingReportsForMe > 0 ? counts.pendingReportsForMe : counts.annualReports > 0 ? counts.annualReports : undefined,
+      badgeUrgent: counts.pendingReportsForMe > 0,
     },
     ...(!session.isGroupSecretary
       ? [
@@ -412,6 +423,25 @@ export default function CompanyPortalClient({
           </div>
         )}
 
+        {counts.pendingReportsForMe > 0 && tab !== "reports" && (
+          <div className="bg-emerald-50 border-2 border-emerald-500 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <BookOpenCheck className="h-6 w-6 text-emerald-700 shrink-0" />
+              <div>
+                <div className="font-extrabold text-emerald-900 text-sm">
+                  لديك ({counts.pendingReportsForMe}) تقرير سنوي بانتظار توقيعك كرئيس لإصداره رسمياً!
+                </div>
+                <div className="text-xs text-emerald-800 mt-0.5">
+                  اضغط لمراجعة التوصيات وتوقيع التقرير السنوي وإصداره بنقرة واحدة أو عبر QR الجوال.
+                </div>
+              </div>
+            </div>
+            <Button size="sm" variant="emerald" onClick={() => setTab("reports")}>
+              فتح التقارير السنوية للتوقيع
+            </Button>
+          </div>
+        )}
+
         {/* تبويب الاجتماعات */}
         {tab === "meetings" && (
           <div className="space-y-5">
@@ -547,6 +577,16 @@ export default function CompanyPortalClient({
               })}
             </CardContent>
           </Card>
+        )}
+
+        {/* تبويب التقارير السنوية لمجلس الإدارة واللجان المنبثقة */}
+        {tab === "reports" && (
+          <AnnualReportsManager
+            companyId={company.id}
+            viewerName={session.name}
+            canCreate={session.canManageMeetings || session.canCreateGroupMeetings}
+            requireGroup={session.isGroupSecretary}
+          />
         )}
 
         {/* تسمية مجلس الإدارة وجمعية الشركاء */}
