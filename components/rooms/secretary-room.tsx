@@ -80,7 +80,7 @@ export default function SecretaryRoom({
   const [rejectReason, setRejectReason] = useState("");
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [newItemType, setNewItemType] = useState("STANDARD");
-  const [streamUrl, setStreamUrl] = useState<string>("");
+  const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const slug = companySlug || state?.assembly?.company?.slug || "";
 
   useEffect(() => {
@@ -122,7 +122,7 @@ export default function SecretaryRoom({
 
   const { assembly, quorum, agenda, shareholders, proxies, auditLogs, minutesSummary } = state;
   const pendingProxies = (proxies || []).filter((p: any) => p.status === "PENDING");
-  const currentStream = streamUrl || assembly.streamUrl || "";
+  const currentStream = streamUrl ?? assembly.streamUrl ?? "";
   const pendingMySig =
     minutesSummary?.mySignatureStatus === "PENDING" && minutesSummary?.status === "PENDING_SIGNATURES";
 
@@ -280,14 +280,42 @@ export default function SecretaryRoom({
                     value={currentStream}
                     onChange={(e) => setStreamUrl(e.target.value)}
                   />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       disabled={busy}
-                      onClick={() => call("/api/assembly", "PATCH", { assemblyId, streamUrl: currentStream }, "تم تحديث رابط الاجتماع الخارجي")}
+                      onClick={async () => {
+                        const cleaned = currentStream.trim();
+                        await call(
+                          "/api/assembly",
+                          "PATCH",
+                          { assemblyId, streamUrl: cleaned },
+                          cleaned ? "تم تحديث رابط الاجتماع الخارجي" : "تم مسح رابط الاجتماع الخارجي"
+                        );
+                        setStreamUrl(null);
+                      }}
                     >
                       حفظ الرابط
                     </Button>
+                    {(assembly.streamUrl || currentStream.trim()) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={async () => {
+                          setStreamUrl("");
+                          await call(
+                            "/api/assembly",
+                            "PATCH",
+                            { assemblyId, streamUrl: "" },
+                            "تم مسح رابط الاجتماع الخارجي"
+                          );
+                          setStreamUrl(null);
+                        }}
+                      >
+                        <XCircle className="h-4 w-4" /> مسح الرابط
+                      </Button>
+                    )}
                     <Button size="sm" variant="emerald" onClick={() => setTab("studio")}>
                       <Video className="h-4 w-4" /> دخول قاعة الاجتماع الأون لاين
                     </Button>

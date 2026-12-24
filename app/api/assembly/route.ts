@@ -220,7 +220,7 @@ export async function PATCH(req: NextRequest) {
   }
   const data: Record<string, unknown> = {};
   if (status) data.status = status;
-  if (streamUrl !== undefined) data.streamUrl = streamUrl || null;
+  if (streamUrl !== undefined) data.streamUrl = typeof streamUrl === "string" ? streamUrl.trim() || null : null;
   if (internalLive !== undefined) data.internalLive = !!internalLive;
   if (meetingMode && VALID_MODES.includes(meetingMode)) data.meetingMode = meetingMode;
   if (location !== undefined) data.location = location?.trim() || null;
