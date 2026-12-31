@@ -10,6 +10,27 @@ import {
   type EmailChannelConfig,
 } from "@/lib/notifications";
 
+const MASK = "••••••••••••";
+
+function keepSecretIfMasked(incoming: unknown, existing: string): string {
+  if (typeof incoming !== "string") return existing;
+  const trimmed = incoming.trim();
+  if (!trimmed || trimmed === MASK) return existing;
+  return trimmed;
+}
+
+function maskConfigForClient(cfg: NotificationsConfig) {
+  return {
+    sms: { ...cfg.sms, apiKey: cfg.sms.apiKey ? MASK : "" },
+    email: {
+      ...cfg.email,
+      apiKey: cfg.email.apiKey ? MASK : "",
+      smtpPass: cfg.email.smtpPass ? MASK : "",
+    },
+    whatsapp: { ...cfg.whatsapp, apiKey: cfg.whatsapp.apiKey ? MASK : "" },
+  };
+}
+
 function normalizeConfig(body: any, existing?: NotificationsConfig): NotificationsConfig {
   const emailMode: "smtp" | "webhook" = body.email?.mode === "webhook" ? "webhook" : "smtp";
   const port = Number(body.email?.smtpPort || 465) || 465;
@@ -18,14 +39,14 @@ function normalizeConfig(body: any, existing?: NotificationsConfig): Notificatio
     mode: emailMode,
     providerName: body.email?.providerName || (emailMode === "smtp" ? "SMTP" : ""),
     endpointUrl: body.email?.endpointUrl || "",
-    apiKey: body.email?.apiKey ?? existing?.email.apiKey ?? "",
+    apiKey: keepSecretIfMasked(body.email?.apiKey, existing?.email.apiKey || ""),
     senderName: body.email?.senderName || "منصة حوكمة الجمعيات العمومية",
     fromEmail: (body.email?.fromEmail || "").trim(),
     smtpHost: (body.email?.smtpHost || "").trim(),
     smtpPort: port,
     smtpSecure: body.email?.smtpSecure !== undefined ? !!body.email.smtpSecure : port === 465,
     smtpUser: (body.email?.smtpUser || "").trim(),
-    smtpPass: body.email?.smtpPass ?? existing?.email.smtpPass ?? "",
+    smtpPass: keepSecretIfMasked(body.email?.smtpPass, existing?.email.smtpPass || ""),
   };
 
   return {
@@ -33,7 +54,7 @@ function normalizeConfig(body: any, existing?: NotificationsConfig): Notificatio
       enabled: !!body.sms?.enabled,
       providerName: body.sms?.providerName || "",
       endpointUrl: body.sms?.endpointUrl || "",
-      apiKey: body.sms?.apiKey ?? existing?.sms.apiKey ?? "",
+      apiKey: keepSecretIfMasked(body.sms?.apiKey, existing?.sms.apiKey || ""),
       senderName: body.sms?.senderName || "",
     },
     email,
@@ -41,19 +62,20 @@ function normalizeConfig(body: any, existing?: NotificationsConfig): Notificatio
       enabled: !!body.whatsapp?.enabled,
       providerName: body.whatsapp?.providerName || "",
       endpointUrl: body.whatsapp?.endpointUrl || "",
-      apiKey: body.whatsapp?.apiKey ?? existing?.whatsapp.apiKey ?? "",
+      apiKey: keepSecretIfMasked(body.whatsapp?.apiKey, existing?.whatsapp.apiKey || ""),
       senderName: body.whatsapp?.senderName || "",
     },
   };
 }
 
-/** Notification gateway settings (Email SMTP / SMS / WhatsApp) — platform manager only */
+/** Notification gateway settings (Email SMTP / SMS / WhatsApp) — platform manager only (secrets masked on GET) */
 export async function GET() {
   const session = await getSession();
   if (!session || session.role !== "PLATFORM_MANAGER") {
     return NextResponse.json({ error: "هذه الإعدادات متاحة لمدير المنصة فقط" }, { status: 403 });
   }
-  return NextResponse.json({ ok: true, config: await getNotificationsConfig() });
+  const cfg = await getNotificationsConfig();
+  return NextResponse.json({ ok: true, config: maskConfigForClient(cfg) });
 }
 
 export async function PUT(req: NextRequest) {
@@ -75,7 +97,7 @@ export async function PUT(req: NextRequest) {
     `بريد (${config.email.mode}): ${config.email.enabled ? "مفعل" : "معطل"} | SMS: ${config.sms.enabled ? "مفعل" : "معطل"} | واتساب: ${config.whatsapp.enabled ? "مفعل" : "معطل"}`
   );
 
-  return NextResponse.json({ ok: true, config });
+  return NextResponse.json({ ok: true, config: maskConfigForClient(config) });
 }
 
 /** Send a test message through a specific channel (uses provided draft config if sent, or saved config) */
@@ -98,7 +120,7 @@ export async function POST(req: NextRequest) {
     if (!emailCfg.enabled) {
       return NextResponse.json({ error: "قم بتفعيل خيار البريد الإلكتروني أولاً" }, { status: 400 });
     }
-    const sampleCode = "4829";
+    const sampleCode = "482916";
     const html = buildOtpEmailHtml(sampleCode, session.name, "رسالة اختبار — منصة الجمعيات العمومية");
     const res = await sendEmail(
       emailCfg,

@@ -1,15 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { resolveIdentifier, resolveStaff, logAudit } from "@/lib/auth";
 import { deliverOtp } from "@/lib/notifications";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+
+const OTP_COOLDOWN_MS = 60 * 1000;
+const OTP_WINDOW_MS = 15 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
+  const ipLimit = checkRateLimit(`otp-req:ip:${ip}`, 15, OTP_WINDOW_MS);
+  if (!ipLimit.allowed) {
+    return NextResponse.json(
+      { error: `طلبات رموز تحقق كثيرة جداً — يرجى الانتظار ${Math.ceil(ipLimit.retryAfterSec / 60)} دقيقة` },
+      { status: 429 }
+    );
+  }
+
   const { identifier, companySlug } = await req.json();
   if (!identifier || typeof identifier !== "string") {
     return NextResponse.json({ error: "الرجاء إدخال رقم الهوية / السجل التجاري" }, { status: 400 });
   }
 
   const clean = identifier.trim();
+
+  // مهلة 60 ثانية بين كل طلب لنفس الهوية + حد أقصى 5 طلبات كل 15 دقيقة
+  const cooldown = checkRateLimit(`otp-req:cool:${clean}`, 1, OTP_COOLDOWN_MS);
+  if (!cooldown.allowed) {
+    return NextResponse.json(
+      { error: `تم إرسال رمز تحقق قبل قليل — يمكنك طلب رمز جديد بعد ${cooldown.retryAfterSec} ثانية` },
+      { status: 429 }
+    );
+  }
+  const idLimit = checkRateLimit(`otp-req:id:${clean}`, 5, OTP_WINDOW_MS);
+  if (!idLimit.allowed) {
+    return NextResponse.json(
+      { error: `تجاوزت الحد الأقصى لطلبات رمز التحقق — حاول مرة أخرى بعد ${Math.ceil(idLimit.retryAfterSec / 60)} دقيقة` },
+      { status: 429 }
+    );
+  }
 
   const staff = await resolveStaff(clean, companySlug || undefined);
   if (staff && "ambiguous" in staff && staff.ambiguous) {
@@ -39,7 +69,13 @@ export async function POST(req: NextRequest) {
     companyName = co?.name || null;
   }
 
-  const code = Math.floor(1000 + Math.random() * 9000).toString();
+  // إبطال أي رموز قديمة غير مستخدمة لنفس الهوية وتوليد رمز عشوائي مشفّر من 6 أرقام
+  await prisma.otpCode.updateMany({
+    where: { identifier: clean, used: false },
+    data: { used: true },
+  });
+
+  const code = crypto.randomInt(100000, 1000000).toString();
   await prisma.otpCode.create({
     data: {
       companyId: resolved.companyId ?? null,
@@ -65,7 +101,7 @@ export async function POST(req: NextRequest) {
       resolved.type,
       "طلب رمز تحقق",
       `أُرسل رمز التحقق عبر: ${delivery.channelLabels.join("، ")}${delivery.maskedEmail ? ` (${delivery.maskedEmail})` : ""}`,
-      undefined,
+      ip !== "unknown" ? ip : undefined,
       resolved.companyId ?? null
     );
     return NextResponse.json({
@@ -87,7 +123,7 @@ export async function POST(req: NextRequest) {
       role: resolved.type,
       name: resolved.name,
       demoCode: code,
-      hint: "وضع التجربة: لم تُهيأ بوابة رسائل — استخدم الرمز الظاهر أو الرمز الشامل 1234",
+      hint: "وضع التجربة: لم تُهيأ بوابة رسائل — استخدم الرمز الظاهر أو الرمز 123456",
     });
   }
 

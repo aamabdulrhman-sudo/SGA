@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import {
   getSession,
   isPlatformManager,
+  isCompanyUser,
   canAccessCompany,
   canManageCompany,
   logAudit,
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
   if (!canAccessCompany(session, company.id)) {
     return NextResponse.json({ error: "غير مصرح — لا يمكنك الوصول لبيانات شركة أخرى" }, { status: 403 });
   }
+  const canSeeRegister = isPlatformManager(session.role) || isCompanyUser(session.role);
   return NextResponse.json({
     ok: true,
     company: {
@@ -45,14 +47,16 @@ export async function GET(req: NextRequest) {
       boardName: company.boardName,
       assemblyBodyName: company.assemblyBodyName,
     },
-    register: company.registerShareholders.map((s) => ({
-      id: s.id,
-      name: s.name,
-      nationalId: s.nationalId,
-      mobile: s.mobile,
-      email: s.email,
-      sharesCount: s.sharesCount,
-    })),
+    register: canSeeRegister
+      ? company.registerShareholders.map((s) => ({
+          id: s.id,
+          name: s.name,
+          nationalId: s.nationalId,
+          mobile: s.mobile,
+          email: s.email,
+          sharesCount: s.sharesCount,
+        }))
+      : [],
   });
 }
 

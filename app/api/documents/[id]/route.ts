@@ -5,7 +5,15 @@ import { readCompanyFile, deleteCompanyFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
-/** تحميل أو معاينة مستند محمي — يتحقق من الجلسة وانتماء المستخدم لنفس الشركة حصراً */
+const SAFE_INLINE_MIMES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+/** تحميل أو معاينة مستند محمي — يتحقق من الجلسة وانتماء المستخدم لنفس الشركة وصلاحية الملف حصراً */
 export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
@@ -20,12 +28,29 @@ export async function GET(
     return NextResponse.json({ error: "غير مصرح — هذا المستند تابع لشركة أخرى" }, { status: 403 });
   }
 
-  // المساهم/المفوض لا يصل إلا لمرفقات اجتماعه (أو مستندات التوكيل الخاصة به)
+  // المساهم/المفوض لا يصل إلا لمرفقات اجتماعه أو مستند التوكيل الخاص به فقط (منع IDOR بين المساهمين)
   if (session.role === "SHAREHOLDER" || session.role === "PROXY") {
-    const allowed =
+    let allowed =
       doc.category === "LOGO" ||
-      (doc.category === "MEETING_DOC" && doc.assemblyId === session.assemblyId) ||
-      (doc.category === "PROXY" && doc.assemblyId === session.assemblyId);
+      (doc.category === "MEETING_DOC" && !!session.assemblyId && doc.assemblyId === session.assemblyId);
+
+    if (!allowed && doc.category === "PROXY" && session.assemblyId && doc.assemblyId === session.assemblyId) {
+      const docUrl = `/api/documents/${doc.id}`;
+      const ownProxy = await prisma.proxy.findFirst({
+        where: {
+          assemblyId: session.assemblyId,
+          documentUrl: docUrl,
+          ...(session.role === "SHAREHOLDER" && session.shareholderId
+            ? { principalId: session.shareholderId }
+            : session.role === "PROXY" && session.proxyIds?.length
+            ? { id: { in: session.proxyIds } }
+            : { id: "__none__" }),
+        },
+        select: { id: true },
+      });
+      if (ownProxy) allowed = true;
+    }
+
     if (!allowed) {
       return NextResponse.json({ error: "غير مصرح بالوصول لهذا المستند" }, { status: 403 });
     }
@@ -36,15 +61,18 @@ export async function GET(
     return NextResponse.json({ error: "ملف المستند غير موجود على الخادم" }, { status: 404 });
   }
 
-  const asDownload = req.nextUrl.searchParams.get("download") === "1";
+  const safeInline = SAFE_INLINE_MIMES.has((doc.mimeType || "").toLowerCase());
+  const asDownload = req.nextUrl.searchParams.get("download") === "1" || !safeInline;
+  const contentType = safeInline ? doc.mimeType : "application/octet-stream";
   const encodedName = encodeURIComponent(doc.fileName);
 
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
-      "Content-Type": doc.mimeType,
+      "Content-Type": contentType,
       "Content-Disposition": `${asDownload ? "attachment" : "inline"}; filename*=UTF-8''${encodedName}`,
       "Cache-Control": "private, max-age=300",
       "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
     },
   });
 }

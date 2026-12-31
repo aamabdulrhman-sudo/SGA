@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import LogoAvatar from "@/components/logo-avatar";
@@ -48,6 +50,7 @@ import {
   Smartphone,
   RefreshCw,
   BookOpenCheck,
+  KeyRound,
 } from "lucide-react";
 
 type AssemblySummary = {
@@ -132,6 +135,40 @@ export default function CompanyPortalClient({
     qrDataUrl: string;
   } | null>(null);
   const [profileQrError, setProfileQrError] = useState<string | null>(null);
+
+  // Change password modal
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [curPwd, setCurPwd] = useState("");
+  const [newPwd, setNewPwd] = useState("");
+  const [confirmPwd, setConfirmPwd] = useState("");
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submitPasswordChange(e: React.FormEvent) {
+    e.preventDefault();
+    setPwdMsg(null);
+    if (newPwd.length < 8) return setPwdMsg({ ok: false, text: "كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل" });
+    if (newPwd !== confirmPwd) return setPwdMsg({ ok: false, text: "تأكيد كلمة المرور الجديدة غير متطابق" });
+    setPwdBusy(true);
+    try {
+      const res = await fetch("/api/profile/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: curPwd, newPassword: newPwd }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPwdMsg({ ok: true, text: data.message || "تم تغيير كلمة المرور بنجاح" });
+        setCurPwd("");
+        setNewPwd("");
+        setConfirmPwd("");
+      } else {
+        setPwdMsg({ ok: false, text: data.error || "تعذر تغيير كلمة المرور" });
+      }
+    } finally {
+      setPwdBusy(false);
+    }
+  }
 
   const loadMinutes = useCallback(async () => {
     const res = await fetch(`/api/minutes?companyId=${company.id}`, { cache: "no-store" });
@@ -321,14 +358,27 @@ export default function CompanyPortalClient({
 
             <div className="flex flex-wrap items-center gap-2">
               {session.userId && (
-                <button
-                  type="button"
-                  onClick={() => setSigModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-100 border border-emerald-400/30 transition cursor-pointer"
-                >
-                  <PenTool className="h-3.5 w-3.5" />
-                  {savedSig ? "توقيعي المحفوظ ✓" : "حفظ توقيعي"}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSigModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-100 border border-emerald-400/30 transition cursor-pointer"
+                  >
+                    <PenTool className="h-3.5 w-3.5" />
+                    {savedSig ? "توقيعي المحفوظ ✓" : "حفظ توقيعي"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwdMsg(null);
+                      setPwdOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 border border-white/20 transition cursor-pointer"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    كلمة المرور
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -748,6 +798,57 @@ export default function CompanyPortalClient({
             )}
           </div>
         </div>
+      </Dialog>
+
+      <Dialog open={pwdOpen} onClose={() => setPwdOpen(false)} title="تغيير كلمة المرور">
+        <form onSubmit={submitPasswordChange} className="space-y-3">
+          {pwdMsg && (
+            <div
+              className={`rounded-lg p-3 text-xs font-bold ${
+                pwdMsg.ok
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  : "bg-red-50 text-red-700 border border-red-200"
+              }`}
+            >
+              {pwdMsg.text}
+            </div>
+          )}
+          <div>
+            <Label>كلمة المرور الحالية</Label>
+            <Input
+              type="password"
+              dir="ltr"
+              required
+              value={curPwd}
+              onChange={(e) => setCurPwd(e.target.value)}
+            />
+          </div>
+          <div>
+            <Label>كلمة المرور الجديدة (8 أحرف على الأقل)</Label>
+            <Input
+              type="password"
+              dir="ltr"
+              required
+              minLength={8}
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+            />
+          </div>
+          <div>
+            <Label>تأكيد كلمة المرور الجديدة</Label>
+            <Input
+              type="password"
+              dir="ltr"
+              required
+              minLength={8}
+              value={confirmPwd}
+              onChange={(e) => setConfirmPwd(e.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="emerald" className="w-full" disabled={pwdBusy}>
+            <KeyRound className="h-4 w-4" /> {pwdBusy ? "جارٍ التحديث..." : "تحديث كلمة المرور"}
+          </Button>
+        </form>
       </Dialog>
     </main>
   );

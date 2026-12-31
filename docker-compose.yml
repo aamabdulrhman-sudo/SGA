@@ -7,7 +7,8 @@ services:
       - "8110:3000"
     environment:
       - DATABASE_URL=file:/app/data/sga.db
-      - JWT_SECRET=${JWT_SECRET:-sga-change-me-in-production-9f2c8d4a}
+      # يُنصح بضبط JWT_SECRET في Portainer — وإن تُرك فارغاً يُولَّد سر عشوائي قوي تلقائياً داخل /app/data/.jwt_secret
+      - JWT_SECRET=${JWT_SECRET:-}
       # ملاحظة: لا تفعّل DEMO_MODE في الإنتاج — يجعل رمز التحقق 1234 مقبولاً للجميع
       - NODE_ENV=production
       # البث والاجتماعات الأون لاين داخل المنصة (WebRTC / LiveKit)

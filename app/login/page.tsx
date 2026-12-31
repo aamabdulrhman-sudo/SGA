@@ -212,8 +212,8 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
                   {sentVia === "DEMO" ? (
                     <>
                       <strong>وضع التجربة (لم تُهيأ بوابة رسائل):</strong>
-                      <div className="text-2xl font-extrabold tracking-[0.5em] mt-1" dir="ltr">
-                        استخدم 1234
+                      <div className="text-2xl font-extrabold tracking-[0.4em] mt-1" dir="ltr">
+                        استخدم 123456
                       </div>
                     </>
                   ) : maskedEmail ? (
@@ -231,14 +231,14 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
                   ref={otpRef}
                   dir="ltr"
                   inputMode="numeric"
-                  placeholder="────"
-                  className="text-center text-2xl tracking-[0.6em] font-bold"
+                  placeholder="──────"
+                  className="text-center text-2xl tracking-[0.45em] font-bold"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   onKeyDown={(e) => e.key === "Enter" && verify()}
                 />
                 {error && <p className="text-red-600 text-sm text-center">{error}</p>}
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={verify} disabled={loading || code.length < 4}>
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={verify} disabled={loading || code.length < 6}>
                   {loading ? "جارٍ التحقق..." : "تحقق ودخول"}
                 </Button>
                 <div className="flex items-center justify-between text-xs pt-1">

@@ -204,6 +204,28 @@ export default function ShareholderRoom({
           <MinutesManager assemblyId={assemblyId} viewerName={me.name} />
         )}
 
+        {/* عرض وطباعة المحضر الرسمي المعتمد للمساهم بعد اعتماده */}
+        {minutesSummary?.status === "FINALIZED" && (
+          <Card className="border-emerald-300 bg-emerald-50/40">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base text-emerald-900">
+                  <FileText className="h-5 w-5 text-emerald-600" />
+                  المحضر الرسمي المعتمد للجمعية
+                </CardTitle>
+                <CardDescription>
+                  تم اعتماد المحضر وتوقيعه رسمياً — يمكنك استعراض النسخة الرسمية وحفظها أو طباعتها بصيغة PDF
+                </CardDescription>
+              </div>
+              <a href={`/print/minutes/${assemblyId}`} target="_blank" rel="noreferrer">
+                <Button size="sm" variant="emerald">
+                  <FileText className="h-4 w-4" /> عرض وطباعة المحضر (PDF)
+                </Button>
+              </a>
+            </CardHeader>
+          </Card>
+        )}
+
         {/* التوكيل والتفويض */}
         <Card>
           <CardHeader className="flex-row items-center justify-between">

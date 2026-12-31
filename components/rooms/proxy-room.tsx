@@ -6,7 +6,7 @@ import { QuorumMeter } from "@/components/quorum-meter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { STATUS_LABEL, ASSEMBLY_TYPE_LABEL, formatDateAr, formatWeight } from "@/lib/utils";
 import LogoAvatar from "@/components/logo-avatar";
 import LogoutButton from "@/components/logout-button";
@@ -174,6 +174,26 @@ export default function ProxyRoom({
 
         {minutesSummary?.mySignatureStatus && (
           <MinutesManager assemblyId={assemblyId} viewerName={state.viewer?.name || ""} />
+        )}
+
+        {minutesSummary?.status === "FINALIZED" && (
+          <Card className="border-emerald-300 bg-emerald-50/40">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-base text-emerald-900">
+                  المحضر الرسمي المعتمد للجمعية
+                </CardTitle>
+                <CardDescription>
+                  تم اعتماد المحضر وتوقيعه رسمياً — يمكنك استعراض النسخة الرسمية وحفظها بصيغة PDF
+                </CardDescription>
+              </div>
+              <a href={`/print/minutes/${assemblyId}`} target="_blank" rel="noreferrer">
+                <Button size="sm" variant="emerald">
+                  عرض وطباعة المحضر (PDF)
+                </Button>
+              </a>
+            </CardHeader>
+          </Card>
         )}
 
         <div>

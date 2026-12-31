@@ -1,11 +1,56 @@
 import "server-only";
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { prisma } from "./prisma";
 
-const SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "ga-platform-dev-secret"
-);
+const WEAK_SECRETS = new Set([
+  "",
+  "ga-platform-dev-secret",
+  "sga-change-me-in-production-9f2c8d4a",
+  "changeme",
+  "secret",
+]);
+
+let cachedSecret: Uint8Array | null = null;
+
+function getJwtSecret(): Uint8Array {
+  if (cachedSecret) return cachedSecret;
+  const envVal = (process.env.JWT_SECRET || "").trim();
+  if (envVal && !WEAK_SECRETS.has(envVal) && envVal.length >= 24) {
+    cachedSecret = new TextEncoder().encode(envVal);
+    return cachedSecret;
+  }
+
+  // توليد سر قوي تلقائياً وحفظه محلياً داخل مجلد البيانات (data/.jwt_secret) حتى لا يعمل النظام أبداً بسر افتراضي مكشوف
+  const dbUrl = process.env.DATABASE_URL || "";
+  const dataDir = dbUrl.startsWith("file:/")
+    ? path.dirname(dbUrl.replace(/^file:/, ""))
+    : path.join(process.cwd(), "data");
+  const secretFile = path.join(dataDir, ".jwt_secret");
+
+  try {
+    if (fs.existsSync(secretFile)) {
+      const saved = fs.readFileSync(secretFile, "utf8").trim();
+      if (saved.length >= 32) {
+        cachedSecret = new TextEncoder().encode(saved);
+        return cachedSecret;
+      }
+    }
+    fs.mkdirSync(dataDir, { recursive: true });
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+    cachedSecret = new TextEncoder().encode(generated);
+    return cachedSecret;
+  } catch {
+    // Fallback ephemeral random key for read-only/build contexts
+    const ephemeral = crypto.randomBytes(32).toString("hex");
+    cachedSecret = new TextEncoder().encode(ephemeral);
+    return cachedSecret;
+  }
+}
 
 export const SESSION_COOKIE = "ga_session";
 
@@ -217,10 +262,23 @@ export async function createSession(data: SessionData) {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("12h")
-    .sign(SECRET);
+    .sign(getJwtSecret());
+
+  let isHttps = process.env.FORCE_SECURE_COOKIE === "true";
+  if (!isHttps) {
+    try {
+      const h = headers();
+      const proto = h.get("x-forwarded-proto") || "";
+      isHttps = proto.split(",")[0]?.trim().toLowerCase() === "https";
+    } catch {
+      // headers() not available outside request context
+    }
+  }
+
   const cookieStore = cookies();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
+    secure: isHttps,
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 12,
@@ -232,7 +290,7 @@ export async function getSession(): Promise<SessionData | null> {
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     return payload as unknown as SessionData;
   } catch {
     return null;
