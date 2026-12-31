@@ -28,7 +28,7 @@ import {
   formatDateAr,
   formatWeight,
 } from "@/lib/utils";
-import { getPlanSpec, PLAN_STATUS_LABEL } from "@/lib/plans";
+import { PLAN_STATUS_LABEL } from "@/lib/plans";
 import {
   Users,
   CalendarDays,
@@ -82,6 +82,7 @@ type PortalProps = {
     boardName: string;
     assemblyBodyName: string;
     planCode?: string;
+    planName?: string | null;
     planStatus?: string;
   };
   session: {
@@ -349,12 +350,14 @@ export default function CompanyPortalClient({
                   <Badge className="bg-white/15 text-slate-100 text-[11px]">
                     {LEGAL_FORM_LABEL[company.legalForm] || company.legalForm}
                   </Badge>
-                  <Badge className="bg-amber-500/20 text-amber-200 border border-amber-400/30 text-[11px]">
-                    {getPlanSpec(company.planCode).nameAr}
-                    {company.planStatus && company.planStatus !== "ACTIVE"
-                      ? ` (${PLAN_STATUS_LABEL[company.planStatus] || company.planStatus})`
-                      : ""}
-                  </Badge>
+                  {company.planName && (
+                    <Badge className="bg-amber-500/20 text-amber-200 border border-amber-400/30 text-[11px]">
+                      {company.planName}
+                      {company.planStatus && company.planStatus !== "ACTIVE"
+                        ? ` (${PLAN_STATUS_LABEL[company.planStatus] || company.planStatus})`
+                        : ""}
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xs text-slate-300 mt-1">
                   س.ت: <span dir="ltr">{company.crNumber}</span> • المستخدم: <strong>{session.name}</strong>

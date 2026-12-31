@@ -96,13 +96,16 @@ export async function POST(req: NextRequest) {
 
   const formData = await req.formData();
   const file = formData.get("file") as File | null;
+  const externalUrlRaw = String(formData.get("externalUrl") || "").trim();
   const requestedCompanyId = String(formData.get("companyId") || session.companyId || "");
   const groupIdRaw = String(formData.get("groupId") || "").trim();
   const assemblyIdRaw = String(formData.get("assemblyId") || "").trim();
   const categoryRaw = String(formData.get("category") || "GOVERNANCE").toUpperCase();
-  const title = String(formData.get("title") || file?.name || "مستند").trim();
+  const title = String(formData.get("title") || file?.name || "مستند سحابي").trim();
 
-  if (!file) return NextResponse.json({ error: "لا يوجد ملف مرفق" }, { status: 400 });
+  if (!file && !externalUrlRaw) {
+    return NextResponse.json({ error: "أرفق ملفاً أو أدخل رابط مستند سحابي (Google Drive / OneDrive)" }, { status: 400 });
+  }
   if (!requestedCompanyId) return NextResponse.json({ error: "معرّف الشركة مطلوب" }, { status: 400 });
   if (!canAccessCompany(session, requestedCompanyId)) {
     return NextResponse.json({ error: "غير مصرح برفع مستندات لشركة أخرى" }, { status: 403 });
@@ -136,6 +139,45 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "غير مصرح برفع هذا النوع من المستندات" }, { status: 403 });
   }
 
+  // خيار 1: ربط مستند سحابي خارجي مباشرة (Google Drive / OneDrive / Dropbox — صفر مساحة على السيرفر)
+  if (externalUrlRaw) {
+    let parsed: URL;
+    try {
+      parsed = new URL(externalUrlRaw);
+    } catch {
+      return NextResponse.json({ error: "رابط المستند السحابي غير صالح" }, { status: 400 });
+    }
+    if (parsed.protocol !== "https:") {
+      return NextResponse.json({ error: "يجب أن يبدأ الرابط السحابي بـ https://" }, { status: 400 });
+    }
+    const doc = await prisma.companyDocument.create({
+      data: {
+        companyId: requestedCompanyId,
+        groupId,
+        assemblyId,
+        category,
+        title,
+        fileName: parsed.hostname,
+        mimeType: "text/uri-list",
+        sizeBytes: 0,
+        storagePath: `link://${parsed.toString()}`,
+        uploadedByName: session.name,
+        uploadedByRole: session.role,
+      },
+    });
+    await logAudit(
+      assemblyId,
+      session.name,
+      session.role,
+      "ربط مستند سحابي خارجي",
+      `${doc.title} (${parsed.hostname}) — التصنيف: ${category}`,
+      undefined,
+      requestedCompanyId
+    );
+    return NextResponse.json({ ok: true, id: doc.id, url: `/api/documents/${doc.id}` });
+  }
+
+  if (!file) return NextResponse.json({ error: "لا يوجد ملف مرفق" }, { status: 400 });
   if (file.size > 15 * 1024 * 1024) {
     return NextResponse.json({ error: "الحد الأقصى لحجم الملف 15MB" }, { status: 400 });
   }
@@ -152,6 +194,7 @@ export async function POST(req: NextRequest) {
     category,
     originalName: file.name,
     buffer,
+    mimeType: file.type,
   });
 
   const doc = await prisma.companyDocument.create({

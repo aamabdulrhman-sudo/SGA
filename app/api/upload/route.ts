@@ -88,6 +88,7 @@ export async function POST(req: NextRequest) {
     category: "proxy",
     originalName: safeName,
     buffer,
+    mimeType: detected.mime,
   });
 
   const doc = await prisma.companyDocument.create({

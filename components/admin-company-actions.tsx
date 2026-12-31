@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label, Select } from "@/components/ui/select";
 import { Dialog } from "@/components/ui/dialog";
 import LogoAvatar from "@/components/logo-avatar";
-import { COMPANY_PLANS } from "@/lib/plans";
+import type { PlanDTO } from "@/lib/plans";
 import { Pencil, Trash2, ImageUp, Trash2 as Trash } from "lucide-react";
 
 export type EditableCompany = {
@@ -22,7 +22,13 @@ export type EditableCompany = {
   planExpiresAt?: string | null;
 };
 
-export default function AdminCompanyActions({ company }: { company: EditableCompany }) {
+export default function AdminCompanyActions({
+  company,
+  plans = [],
+}: {
+  company: EditableCompany;
+  plans?: PlanDTO[];
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
@@ -175,8 +181,9 @@ export default function AdminCompanyActions({ company }: { company: EditableComp
           <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
             <div>
               <Label>باقة الشركة</Label>
-              <Select name="planCode" defaultValue={company.planCode || "BUSINESS"}>
-                {COMPANY_PLANS.map((p) => (
+              <Select name="planCode" defaultValue={company.planCode || ""}>
+                <option value="">بدون باقة محددة (غير محدود)</option>
+                {plans.map((p) => (
                   <option key={p.code} value={p.code}>
                     {p.nameAr}
                   </option>

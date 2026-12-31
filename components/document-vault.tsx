@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   XCircle,
   FileText,
+  Link2,
 } from "lucide-react";
 
 type DocRow = {
@@ -52,6 +53,8 @@ export default function DocumentVault({
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState(assemblyId ? "MEETING_DOC" : "GOVERNANCE");
+  const [uploadMode, setUploadMode] = useState<"FILE" | "LINK">("FILE");
+  const [externalUrl, setExternalUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -71,27 +74,38 @@ export default function DocumentVault({
 
   async function upload(e: React.FormEvent) {
     e.preventDefault();
-    const file = fileRef.current?.files?.[0];
-    if (!file) return setMsg({ ok: false, text: "اختر ملفاً للرفع أولاً" });
+    const fd = new FormData();
+    fd.append("companyId", companyId);
+    fd.append("category", assemblyId ? "MEETING_DOC" : category);
+    if (assemblyId) fd.append("assemblyId", assemblyId);
+
+    if (uploadMode === "LINK") {
+      if (!externalUrl.trim()) return setMsg({ ok: false, text: "أدخل رابط المستند السحابي (Google Drive / OneDrive)" });
+      fd.append("externalUrl", externalUrl.trim());
+      fd.append("title", title.trim() || "مستند سحابي");
+    } else {
+      const file = fileRef.current?.files?.[0];
+      if (!file) return setMsg({ ok: false, text: "اختر ملفاً للرفع أولاً" });
+      fd.append("file", file);
+      fd.append("title", title.trim() || file.name);
+    }
+
     setBusy(true);
     setMsg(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("companyId", companyId);
-      fd.append("category", assemblyId ? "MEETING_DOC" : category);
-      fd.append("title", title.trim() || file.name);
-      if (assemblyId) fd.append("assemblyId", assemblyId);
-
       const res = await fetch("/api/documents", { method: "POST", body: fd });
       const data = await res.json();
       if (res.ok) {
-        setMsg({ ok: true, text: "تم حفظ المستند داخل خزنة الشركة المعزولة بنجاح" });
+        setMsg({
+          ok: true,
+          text: uploadMode === "LINK" ? "تم ربط المستند السحابي داخل خزنة الشركة بنجاح" : "تم حفظ المستند داخل خزنة الشركة المعزولة بنجاح",
+        });
         setTitle("");
+        setExternalUrl("");
         if (fileRef.current) fileRef.current.value = "";
         await load();
       } else {
-        setMsg({ ok: false, text: data.error || "فشل رفع المستند" });
+        setMsg({ ok: false, text: data.error || "فشل حفظ المستند" });
       }
     } finally {
       setBusy(false);
@@ -138,7 +152,25 @@ export default function DocumentVault({
               تُحفظ جميع المستندات في مسار خاص معزول لهذه الشركة — لا يمكن لأي شركة أخرى أو زائر غير مصرح له الوصول إليها
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={uploadMode === "FILE" ? "emerald" : "outline"}
+                onClick={() => setUploadMode("FILE")}
+              >
+                <Upload className="h-3.5 w-3.5" /> رفع ملف (يُحفظ في التخزين السحابي المربوط)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={uploadMode === "LINK" ? "emerald" : "outline"}
+                onClick={() => setUploadMode("LINK")}
+              >
+                <Link2 className="h-3.5 w-3.5" /> ربط رابط سحابي (Google Drive / OneDrive)
+              </Button>
+            </div>
             <form onSubmit={upload} className="grid md:grid-cols-4 gap-3 items-end">
               <div>
                 <Label>عنوان المستند *</Label>
@@ -160,18 +192,33 @@ export default function DocumentVault({
                   </Select>
                 </div>
               )}
-              <div>
-                <Label>الملف (PDF, Word, Excel, صور)</Label>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  required
-                  accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.pptx,.csv"
-                  className="block w-full text-xs border border-slate-300 rounded-lg p-2 bg-white"
-                />
-              </div>
+              {uploadMode === "FILE" ? (
+                <div>
+                  <Label>الملف (PDF, Word, Excel, صور)</Label>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    required
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.pptx,.csv"
+                    className="block w-full text-xs border border-slate-300 rounded-lg p-2 bg-white"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <Label>رابط المستند (https://...)</Label>
+                  <Input
+                    dir="ltr"
+                    type="url"
+                    required
+                    value={externalUrl}
+                    onChange={(e) => setExternalUrl(e.target.value)}
+                    placeholder="https://drive.google.com/... أو https://1drv.ms/..."
+                  />
+                </div>
+              )}
               <Button type="submit" variant="emerald" disabled={busy}>
-                <Upload className="h-4 w-4" /> {busy ? "جارٍ الرفع..." : "حفظ في الخزنة"}
+                {uploadMode === "LINK" ? <Link2 className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
+                {busy ? "جارٍ الحفظ..." : uploadMode === "LINK" ? "ربط في الخزنة" : "حفظ في الخزنة"}
               </Button>
             </form>
           </CardContent>
@@ -226,7 +273,9 @@ export default function DocumentVault({
                   <TableCell>
                     <Badge variant="info">{DOCUMENT_CATEGORY_LABEL[d.category] || d.category}</Badge>
                   </TableCell>
-                  <TableCell dir="ltr" className="text-xs">{formatBytes(d.sizeBytes)}</TableCell>
+                  <TableCell dir="ltr" className="text-xs">
+                    {d.mimeType === "text/uri-list" ? "رابط سحابي" : formatBytes(d.sizeBytes)}
+                  </TableCell>
                   <TableCell className="text-xs">{d.uploadedByName}</TableCell>
                   <TableCell className="text-xs text-slate-500">{formatDateAr(d.createdAt)}</TableCell>
                   <TableCell>

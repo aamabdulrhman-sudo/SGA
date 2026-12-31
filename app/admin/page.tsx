@@ -5,12 +5,13 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { LEGAL_FORM_LABEL, ROLE_LABEL } from "@/lib/utils";
-import { getPlanSpec, PLAN_STATUS_LABEL } from "@/lib/plans";
+import { PLAN_STATUS_LABEL } from "@/lib/plans";
+import { listSubscriptionPlans } from "@/lib/plan-limits";
 import AdminCompanyForm from "@/components/admin-company-form";
 import AdminCompanyActions from "@/components/admin-company-actions";
 import LogoAvatar from "@/components/logo-avatar";
 import LogoutButton from "@/components/logout-button";
-import { Building2, ArrowLeft, ShieldCheck, Users, Settings, Home, FolderLock, Video } from "lucide-react";
+import { Building2, ArrowLeft, ShieldCheck, Users, Settings, Home, FolderLock, Video, Crown, Cloud } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -40,20 +41,24 @@ export default async function AdminPage() {
     );
   }
 
-  const companies = await prisma.company.findMany({
-    include: {
-      _count: {
-        select: {
-          users: true,
-          assemblies: true,
-          registerShareholders: true,
-          governanceMembers: true,
-          documents: true,
+  const [companies, plans] = await Promise.all([
+    prisma.company.findMany({
+      include: {
+        _count: {
+          select: {
+            users: true,
+            assemblies: true,
+            registerShareholders: true,
+            governanceMembers: true,
+            documents: true,
+          },
         },
       },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+      orderBy: { createdAt: "desc" },
+    }),
+    listSubscriptionPlans(false),
+  ]);
+  const planByCode = new Map(plans.map((p) => [p.code, p]));
 
   return (
     <main className="min-h-screen bg-slate-100 pb-20">
@@ -72,6 +77,12 @@ export default async function AdminPage() {
             </div>
           </div>
           <nav className="flex flex-wrap items-center gap-2 text-sm">
+            <Link href="/admin/plans" className="flex items-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 px-3 py-2 rounded-lg font-semibold">
+              <Crown className="h-4 w-4" /> إدارة الباقات
+            </Link>
+            <Link href="/admin/storage" className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-2 rounded-lg font-semibold">
+              <Cloud className="h-4 w-4" /> التخزين السحابي
+            </Link>
             <Link href="/admin/users" className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-2 rounded-lg font-semibold">
               <Users className="h-4 w-4" /> جميع الحسابات
             </Link>
@@ -87,7 +98,7 @@ export default async function AdminPage() {
       </header>
 
       <div className="max-w-6xl mx-auto px-4 mt-5 space-y-5">
-        <AdminCompanyForm />
+        <AdminCompanyForm plans={plans} />
 
         <div className="grid md:grid-cols-2 gap-5">
           {companies.map((c) => (
@@ -99,9 +110,11 @@ export default async function AdminPage() {
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <CardTitle className="text-base">{c.name}</CardTitle>
-                        <Badge variant="success" className="text-[10px]">
-                          {getPlanSpec(c.planCode).nameAr}
-                        </Badge>
+                        {c.planCode && planByCode.get(c.planCode) && (
+                          <Badge variant="success" className="text-[10px]">
+                            {planByCode.get(c.planCode)!.nameAr}
+                          </Badge>
+                        )}
                         {c.planStatus !== "ACTIVE" && (
                           <Badge variant={c.planStatus === "SUSPENDED" ? "danger" : "warning"} className="text-[10px]">
                             {PLAN_STATUS_LABEL[c.planStatus] || c.planStatus}
@@ -115,6 +128,7 @@ export default async function AdminPage() {
                     </div>
                   </div>
                   <AdminCompanyActions
+                    plans={plans}
                     company={{
                       id: c.id,
                       name: c.name,

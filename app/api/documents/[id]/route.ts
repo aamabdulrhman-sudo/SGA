@@ -56,6 +56,15 @@ export async function GET(
     }
   }
 
+  // إذا كان المستند رابطاً سحابياً خارجياً (Google Drive / OneDrive / Dropbox) نُعيد التوجيه إليه بأمان بعد التحقق من الصلاحية
+  if (doc.storagePath.startsWith("link://")) {
+    const target = doc.storagePath.slice("link://".length);
+    if (target.startsWith("https://")) {
+      return NextResponse.redirect(target, 302);
+    }
+    return NextResponse.json({ error: "رابط غير صالح" }, { status: 400 });
+  }
+
   const buffer = await readCompanyFile(doc.storagePath);
   if (!buffer) {
     return NextResponse.json({ error: "ملف المستند غير موجود على الخادم" }, { status: 404 });

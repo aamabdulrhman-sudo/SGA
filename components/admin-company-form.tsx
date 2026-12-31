@@ -7,10 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label, Select } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import LogoAvatar from "@/components/logo-avatar";
-import { COMPANY_PLANS } from "@/lib/plans";
+import type { PlanDTO } from "@/lib/plans";
 import { Plus, ImageUp, Trash2, ShieldCheck } from "lucide-react";
 
-export default function AdminCompanyForm() {
+export default function AdminCompanyForm({ plans = [] }: { plans?: PlanDTO[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
@@ -161,10 +161,11 @@ export default function AdminCompanyForm() {
           <div className="grid md:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
             <div>
               <Label>باقة الاشتراك للشركة</Label>
-              <Select name="planCode" defaultValue="BUSINESS">
-                {COMPANY_PLANS.map((p) => (
+              <Select name="planCode" defaultValue="">
+                <option value="">بدون باقة محددة (غير محدود)</option>
+                {plans.map((p) => (
                   <option key={p.code} value={p.code}>
-                    {p.nameAr} ({p.priceLabel}/شهرياً)
+                    {p.nameAr}{p.priceMonthly ? ` (${p.priceMonthly})` : ""}
                   </option>
                 ))}
               </Select>

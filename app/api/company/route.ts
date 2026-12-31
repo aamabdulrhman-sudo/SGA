@@ -9,7 +9,7 @@ import {
   canManageCompany,
   logAudit,
 } from "@/lib/auth";
-import { VALID_PLAN_CODES, VALID_PLAN_STATUSES, getPlanSpec } from "@/lib/plans";
+import { VALID_PLAN_STATUSES } from "@/lib/plans";
 
 const VALID_LEGAL_FORMS = new Set(["JOINT_STOCK", "SIMPLIFIED_JSC", "LLC", "PARTNERSHIP"]);
 
@@ -141,7 +141,13 @@ export async function POST(req: NextRequest) {
 
   const form = VALID_LEGAL_FORMS.has(legalForm) ? legalForm : "JOINT_STOCK";
   const defaultBodyName = form === "LLC" || form === "PARTNERSHIP" ? "جمعية الشركاء" : "جمعية المساهمين";
-  const cleanPlan = VALID_PLAN_CODES.has(planCode) ? planCode : "BUSINESS";
+  const cleanPlan = typeof planCode === "string" ? planCode.trim() : "";
+  if (cleanPlan) {
+    const planExists = await prisma.subscriptionPlan.findUnique({ where: { code: cleanPlan }, select: { id: true } });
+    if (!planExists) {
+      return NextResponse.json({ error: "الباقة المختارة غير موجودة" }, { status: 400 });
+    }
+  }
   const cleanPlanStatus = VALID_PLAN_STATUSES.has(planStatus) ? planStatus : "ACTIVE";
   const cleanExpires = planExpiresAt ? new Date(planExpiresAt) : null;
 
@@ -246,8 +252,22 @@ export async function PATCH(req: NextRequest) {
   if (assemblyBodyName?.trim()) data.assemblyBodyName = assemblyBodyName.trim();
 
   // تعديل باقة الاشتراك وحالتها وتاريخ انتهائها محصور بمدير المنصة فقط
+  let planNote = "";
   if (isPlatformManager(session.role)) {
-    if (planCode && VALID_PLAN_CODES.has(planCode)) data.planCode = planCode;
+    if (planCode !== undefined) {
+      const cleanPlan = typeof planCode === "string" ? planCode.trim() : "";
+      if (!cleanPlan) {
+        data.planCode = "";
+        planNote = " — بدون باقة محددة";
+      } else {
+        const planRow = await prisma.subscriptionPlan.findUnique({ where: { code: cleanPlan } });
+        if (!planRow) {
+          return NextResponse.json({ error: "الباقة المختارة غير موجودة" }, { status: 400 });
+        }
+        data.planCode = planRow.code;
+        planNote = ` — الباقة: ${planRow.nameAr}`;
+      }
+    }
     if (planStatus && VALID_PLAN_STATUSES.has(planStatus)) data.planStatus = planStatus;
     if (planExpiresAt !== undefined) {
       if (!planExpiresAt) data.planExpiresAt = null;
@@ -259,10 +279,6 @@ export async function PATCH(req: NextRequest) {
   }
 
   await prisma.company.update({ where: { id: company.id }, data });
-  const planNote =
-    isPlatformManager(session.role) && planCode && VALID_PLAN_CODES.has(planCode)
-      ? ` — الباقة: ${getPlanSpec(planCode).nameAr}`
-      : "";
   await logAudit(
     null,
     session.name,

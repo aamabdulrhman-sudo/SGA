@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,9 @@ import {
   AlertTriangle,
   Crown,
   ArrowRight,
+  QrCode,
+  Smartphone,
+  RefreshCw,
 } from "lucide-react";
 
 type DemoRole = "ADMIN" | "CHAIR" | "SHAREHOLDER";
@@ -253,6 +256,10 @@ export default function DemoPortalClient() {
   const [savedSig, setSavedSig] = useState<string | null>(null);
   const [sigDraft, setSigDraft] = useState<SignatureValue | null>(null);
   const [activeSignerId, setActiveSignerId] = useState<string | null>(null);
+  const [signMode, setSignMode] = useState<"QR" | "SCREEN">("QR");
+  const [qrSession, setQrSession] = useState<{ token: string; signUrl: string; qrDataUrl: string } | null>(null);
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrError, setQrError] = useState<string | null>(null);
   const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
 
   // Annual Report state
@@ -422,6 +429,28 @@ export default function DemoPortalClient() {
   }
 
   function applySignatureToSigner(signerId: string, sigUrl: string, saveToProfile: boolean) {
+    if (saveToProfile) setSavedSig(sigUrl);
+    if (signerId === "__PROFILE__") {
+      addAudit("حفظ التوقيع الإلكتروني (تجريبي)", "تم حفظ التوقيع مؤقتاً في جلسة التجربة");
+      setActiveSignerId(null);
+      setSigDraft(null);
+      setQrSession(null);
+      notify("تم حفظ توقيعك مؤقتاً في جلسة التجربة — يمكنك التوقيع بنقرة واحدة الآن!");
+      return;
+    }
+    if (signerId === "__REPORT__") {
+      setReportSigned({
+        by: "عبدالله بن فهد العتيبي (رئيس المجلس)",
+        sigUrl,
+        at: new Date().toLocaleDateString("ar-SA"),
+      });
+      addAudit("توقيع وإصدار التقرير السنوي", "تم اعتماد التقرير السنوي بالتوقيع الإلكتروني");
+      setActiveSignerId(null);
+      setSigDraft(null);
+      setQrSession(null);
+      notify("تم توقيع وإصدار التقرير السنوي بنجاح (تجريبي — بدون حفظ)");
+      return;
+    }
     const now = new Date();
     const signedAt = `${now.toLocaleDateString("ar-SA")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     setSigners((prev) =>
@@ -429,13 +458,85 @@ export default function DemoPortalClient() {
         s.id === signerId ? { ...s, signed: true, signatureDataUrl: sigUrl, signedAt } : s
       )
     );
-    if (saveToProfile) setSavedSig(sigUrl);
     const target = signers.find((s) => s.id === signerId);
     addAudit("توقيع إلكتروني على المحضر", `تم توقيع ${target?.name || "الطرف"} إلكترونياً`);
     setActiveSignerId(null);
     setSigDraft(null);
+    setQrSession(null);
     notify("تم اعتماد التوقيع الإلكتروني في المحضر بنجاح (تجريبي — بدون حفظ)");
   }
+
+  const startDemoQr = useCallback(
+    async (targetId: string) => {
+      setQrBusy(true);
+      setQrError(null);
+      setQrSession(null);
+      try {
+        const signerObj = signers.find((s) => s.id === targetId);
+        const payload =
+          targetId === "__REPORT__"
+            ? {
+                signerName: "عبدالله بن فهد العتيبي",
+                roleTitle: "رئيس مجلس الإدارة",
+                docTitle: "التقرير السنوي لمجلس الإدارة 2026م (تجريبي)",
+              }
+            : targetId === "__PROFILE__"
+            ? {
+                signerName: ROLE_META[role].person,
+                roleTitle: ROLE_META[role].label,
+                docTitle: "حفظ التوقيع الإلكتروني للتجربة",
+              }
+            : {
+                signerName: signerObj?.name || ROLE_META[role].person,
+                roleTitle: signerObj?.roleTitle || "طرف موقّع",
+                docTitle: "محضر اجتماع الجمعية العامة العادية (تجريبي)",
+              };
+        const res = await fetch("/api/demo/sign-session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setQrSession({ token: data.token, signUrl: data.signUrl, qrDataUrl: data.qrDataUrl });
+        } else {
+          setQrError(data.error || "تعذر توليد رمز QR");
+        }
+      } catch {
+        setQrError("تعذر الاتصال بالخادم لتوليد رمز QR");
+      } finally {
+        setQrBusy(false);
+      }
+    },
+    [role, signers]
+  );
+
+  // توليد QR تلقائياً عند فتح نافذة التوقيع بوضع الجوال
+  useEffect(() => {
+    if (activeSignerId && signMode === "QR") {
+      startDemoQr(activeSignerId);
+    }
+  }, [activeSignerId, signMode, startDemoQr]);
+
+  // استطلاع حالة التوقيع من الجوال كل ثانيتين
+  useEffect(() => {
+    if (!activeSignerId || signMode !== "QR" || !qrSession?.token) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/demo/sign-session/${qrSession.token}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status === "COMPLETED" && data.signatureDataUrl) {
+          clearInterval(timer);
+          applySignatureToSigner(activeSignerId, data.signatureDataUrl, data.saveForDemo !== false);
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSignerId, signMode, qrSession?.token]);
 
   const allSigned = signers.every((s) => s.signed);
 
@@ -561,12 +662,25 @@ export default function DemoPortalClient() {
                 </p>
               </div>
             </div>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100"
-            >
-              <ArrowRight className="h-3.5 w-3.5" /> العودة للرئيسية
-            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSignMode("QR");
+                  setActiveSignerId("__PROFILE__");
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-100 border border-emerald-400/30 cursor-pointer"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                {savedSig ? "توقيعي التجريبي ✓" : "جرّب التوقيع بالجوال (QR)"}
+              </button>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100"
+              >
+                <ArrowRight className="h-3.5 w-3.5" /> العودة للرئيسية
+              </Link>
+            </div>
           </div>
 
           {/* مبدّل الأدوار لتجربة المنصة من كل زاوية */}
@@ -889,8 +1003,15 @@ export default function DemoPortalClient() {
                                 <PenTool className="h-3.5 w-3.5" /> وقّع بتوقيعك المحفوظ فوراً
                               </Button>
                             )}
-                            <Button size="sm" variant="outline" onClick={() => setActiveSignerId(s.id)}>
-                              <PenTool className="h-3.5 w-3.5" /> ارسم التوقيع للتجربة
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setSignMode("QR");
+                                setActiveSignerId(s.id);
+                              }}
+                            >
+                              <QrCode className="h-3.5 w-3.5" /> وقّع بالجوال (QR) أو الشاشة
                             </Button>
                           </div>
                         )}
@@ -1010,6 +1131,7 @@ export default function DemoPortalClient() {
                           addAudit("اعتماد وتوقيع التقرير السنوي", "تم توقيع التقرير السنوي وإصداره");
                           notify("تم اعتماد التقرير السنوي بتوقيعك المحفوظ!");
                         } else {
+                          setSignMode("QR");
                           setActiveSignerId("__REPORT__");
                         }
                       }}
@@ -1217,44 +1339,94 @@ export default function DemoPortalClient() {
         )}
       </div>
 
-      {/* نافذة رسم التوقيع الإلكتروني (للمحضر أو التقرير السنوي) */}
+      {/* نافذة التوقيع الإلكتروني (QR حقيقي عبر الجوال + الرسم على الشاشة — بدون أي حفظ) */}
       <Dialog
         open={!!activeSignerId}
         onClose={() => {
           setActiveSignerId(null);
           setSigDraft(null);
+          setQrSession(null);
         }}
-        title="التوقيع الإلكتروني التجريبي (لا يُحفظ)"
+        title="التوقيع الإلكتروني التفاعلي (تجربة حية بدون حفظ)"
       >
-        <div className="space-y-3">
-          <p className="text-xs text-slate-600">
-            ارسم توقيعك بالماوس أو اللمس (وفي الحساب الرسمي يتوفر أيضاً مسح QR بكاميرا الجوال وحفظ التوقيع في ملفك):
-          </p>
-          <SignaturePad defaultSignerName={ROLE_META[role].person} onChange={setSigDraft} />
-          <Button
-            variant="emerald"
-            className="w-full"
-            disabled={!sigDraft?.signatureDataUrl}
-            onClick={() => {
-              if (!sigDraft?.signatureDataUrl) return;
-              if (activeSignerId === "__REPORT__") {
-                setSavedSig(sigDraft.signatureDataUrl);
-                setReportSigned({
-                  by: "عبدالله بن فهد العتيبي (رئيس المجلس)",
-                  sigUrl: sigDraft.signatureDataUrl,
-                  at: new Date().toLocaleDateString("ar-SA"),
-                });
-                addAudit("توقيع وإصدار التقرير السنوي", "تم اعتماد التقرير السنوي بالتوقيع الإلكتروني");
-                setActiveSignerId(null);
-                setSigDraft(null);
-                notify("تم توقيع وإصدار التقرير السنوي (تجريبي — بدون حفظ)");
-              } else if (activeSignerId) {
-                applySignatureToSigner(activeSignerId, sigDraft.signatureDataUrl, true);
-              }
-            }}
-          >
-            <PenTool className="h-4 w-4" /> اعتماد التوقيع وحفظه مؤقتاً للتجربة
-          </Button>
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1">
+            <button
+              type="button"
+              onClick={() => setSignMode("QR")}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-extrabold cursor-pointer transition ${
+                signMode === "QR" ? "bg-white shadow text-emerald-700" : "text-slate-500"
+              }`}
+            >
+              <QrCode className="h-4 w-4" /> التوقيع بكاميرا الجوال (QR)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSignMode("SCREEN")}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-extrabold cursor-pointer transition ${
+                signMode === "SCREEN" ? "bg-white shadow text-emerald-700" : "text-slate-500"
+              }`}
+            >
+              <PenTool className="h-4 w-4" /> الرسم على الشاشة
+            </button>
+          </div>
+
+          {signMode === "QR" ? (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-center space-y-3">
+              {qrError && <p className="text-xs font-bold text-red-600">{qrError}</p>}
+              {qrSession ? (
+                <>
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-navy-800">
+                    <Smartphone className="h-4 w-4 text-emerald-600" />
+                    امسح الرمز بكاميرا جوالك ووقّع بإصبعك ليظهر هنا فوراً
+                  </div>
+                  <div className="bg-white p-2.5 rounded-2xl border-2 border-emerald-500 inline-block shadow">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={qrSession.qrDataUrl} alt="QR للتوقيع بالجوال" className="w-48 h-48" />
+                  </div>
+                  <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-700 font-bold">
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" /> بانتظار اعتماد التوقيع من جوالك...
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    توقيع تجريبي في الذاكرة فقط — لا يُحفظ في قاعدة البيانات أبداً.
+                  </p>
+                  <div className="flex justify-center gap-2">
+                    <a href={qrSession.signUrl} target="_blank" rel="noreferrer">
+                      <Button type="button" size="sm" variant="outline">فتح رابط التوقيع</Button>
+                    </a>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={qrBusy}
+                      onClick={() => activeSignerId && startDemoQr(activeSignerId)}
+                    >
+                      تحديث الرمز
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="py-6 text-xs text-slate-500">
+                  {qrBusy ? "جارٍ توليد رمز QR للجوال..." : "اضغط تحديث لتوليد الرمز"}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <SignaturePad defaultSignerName={ROLE_META[role].person} onChange={setSigDraft} drawOnly />
+              <Button
+                variant="emerald"
+                className="w-full"
+                disabled={!sigDraft?.signatureDataUrl}
+                onClick={() => {
+                  if (!sigDraft?.signatureDataUrl || !activeSignerId) return;
+                  applySignatureToSigner(activeSignerId, sigDraft.signatureDataUrl, true);
+                }}
+              >
+                <PenTool className="h-4 w-4" /> اعتماد التوقيع وحفظه مؤقتاً للتجربة
+              </Button>
+            </div>
+          )}
         </div>
       </Dialog>
 
