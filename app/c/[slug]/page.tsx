@@ -205,6 +205,8 @@ export default async function CompanyPortal({
           legalForm: company.legalForm,
           boardName: company.boardName,
           assemblyBodyName: company.assemblyBodyName,
+          planCode: company.planCode,
+          planStatus: company.planStatus,
         }}
         session={{
           userId: session.userId || "",

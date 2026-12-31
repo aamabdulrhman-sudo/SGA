@@ -9,6 +9,7 @@ import {
   canManageCompany,
   logAudit,
 } from "@/lib/auth";
+import { VALID_PLAN_CODES, VALID_PLAN_STATUSES, getPlanSpec } from "@/lib/plans";
 
 const VALID_LEGAL_FORMS = new Set(["JOINT_STOCK", "SIMPLIFIED_JSC", "LLC", "PARTNERSHIP"]);
 
@@ -46,6 +47,9 @@ export async function GET(req: NextRequest) {
       legalForm: company.legalForm,
       boardName: company.boardName,
       assemblyBodyName: company.assemblyBodyName,
+      planCode: company.planCode,
+      planStatus: company.planStatus,
+      planExpiresAt: company.planExpiresAt,
     },
     register: canSeeRegister
       ? company.registerShareholders.map((s) => ({
@@ -75,6 +79,9 @@ export async function POST(req: NextRequest) {
     legalForm,
     boardName,
     assemblyBodyName,
+    planCode,
+    planStatus,
+    planExpiresAt,
     adminAccount,
   } = await req.json();
 
@@ -134,6 +141,9 @@ export async function POST(req: NextRequest) {
 
   const form = VALID_LEGAL_FORMS.has(legalForm) ? legalForm : "JOINT_STOCK";
   const defaultBodyName = form === "LLC" || form === "PARTNERSHIP" ? "جمعية الشركاء" : "جمعية المساهمين";
+  const cleanPlan = VALID_PLAN_CODES.has(planCode) ? planCode : "BUSINESS";
+  const cleanPlanStatus = VALID_PLAN_STATUSES.has(planStatus) ? planStatus : "ACTIVE";
+  const cleanExpires = planExpiresAt ? new Date(planExpiresAt) : null;
 
   const company = await prisma.$transaction(async (tx) => {
     const created = await tx.company.create({
@@ -146,6 +156,9 @@ export async function POST(req: NextRequest) {
         legalForm: form,
         boardName: boardName?.trim() || "مجلس الإدارة",
         assemblyBodyName: assemblyBodyName?.trim() || defaultBodyName,
+        planCode: cleanPlan,
+        planStatus: cleanPlanStatus,
+        planExpiresAt: cleanExpires && !isNaN(cleanExpires.getTime()) ? cleanExpires : null,
       },
     });
     if (adminData) {
@@ -202,8 +215,19 @@ export async function PATCH(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
-  const { companyId, name, crNumber, themeColor, logoUrl, legalForm, boardName, assemblyBodyName } =
-    await req.json();
+  const {
+    companyId,
+    name,
+    crNumber,
+    themeColor,
+    logoUrl,
+    legalForm,
+    boardName,
+    assemblyBodyName,
+    planCode,
+    planStatus,
+    planExpiresAt,
+  } = await req.json();
   const company = await prisma.company.findUnique({ where: { id: companyId } });
   if (!company) {
     return NextResponse.json({ error: "الشركة غير موجودة" }, { status: 404 });
@@ -221,13 +245,30 @@ export async function PATCH(req: NextRequest) {
   if (boardName?.trim()) data.boardName = boardName.trim();
   if (assemblyBodyName?.trim()) data.assemblyBodyName = assemblyBodyName.trim();
 
+  // تعديل باقة الاشتراك وحالتها وتاريخ انتهائها محصور بمدير المنصة فقط
+  if (isPlatformManager(session.role)) {
+    if (planCode && VALID_PLAN_CODES.has(planCode)) data.planCode = planCode;
+    if (planStatus && VALID_PLAN_STATUSES.has(planStatus)) data.planStatus = planStatus;
+    if (planExpiresAt !== undefined) {
+      if (!planExpiresAt) data.planExpiresAt = null;
+      else {
+        const dt = new Date(planExpiresAt);
+        if (!isNaN(dt.getTime())) data.planExpiresAt = dt;
+      }
+    }
+  }
+
   await prisma.company.update({ where: { id: company.id }, data });
+  const planNote =
+    isPlatformManager(session.role) && planCode && VALID_PLAN_CODES.has(planCode)
+      ? ` — الباقة: ${getPlanSpec(planCode).nameAr}`
+      : "";
   await logAudit(
     null,
     session.name,
     session.role,
     "تعديل بيانات شركة",
-    `الشركة: ${company.name} (${company.slug})`,
+    `الشركة: ${company.name} (${company.slug})${planNote}`,
     undefined,
     company.id
   );

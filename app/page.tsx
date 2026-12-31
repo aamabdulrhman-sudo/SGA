@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { setupCompleted, getSession } from "@/lib/auth";
+import { COMPANY_PLANS, formatLimit } from "@/lib/plans";
 import { Badge } from "@/components/ui/badge";
 import {
   ShieldCheck,
@@ -10,6 +11,10 @@ import {
   Video,
   Building2,
   FolderLock,
+  Sparkles,
+  Check,
+  Crown,
+  Play,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +35,7 @@ export default async function LandingPage() {
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-navy-800 via-navy-800 to-slate-900 text-white">
-      <header className="max-w-6xl mx-auto px-6 pt-8 pb-4 flex items-center justify-between">
+      <header className="max-w-6xl mx-auto px-6 pt-8 pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-emerald-600 flex items-center justify-center">
             <ShieldCheck className="h-6 w-6" />
@@ -40,15 +45,30 @@ export default async function LandingPage() {
             <p className="text-xs text-slate-400">بيئة مستقلة ومعزولة لكل شركة — اجتماعات، تصويت، ومحاضر موقّعة إلكترونياً</p>
           </div>
         </div>
-        <Link
-          href={dashboardHref}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition"
-        >
-          {session ? "الدخول لبوابتي" : "تسجيل الدخول"}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <a
+            href="#plans"
+            className="text-slate-300 hover:text-white text-sm font-semibold px-3 py-2 transition"
+          >
+            باقات الشركات
+          </a>
+          <Link
+            href="/demo"
+            className="inline-flex items-center gap-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 text-sm font-bold px-4 py-2.5 rounded-lg transition"
+          >
+            <Sparkles className="h-4 w-4" />
+            جرّب الحساب التجريبي
+          </Link>
+          <Link
+            href={dashboardHref}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition"
+          >
+            {session ? "الدخول لبوابتي" : "تسجيل الدخول"}
+          </Link>
+        </div>
       </header>
 
-      <section className="max-w-6xl mx-auto px-6 py-14 text-center">
+      <section className="max-w-6xl mx-auto px-6 py-12 text-center">
         <Badge className="bg-emerald-600/20 text-emerald-300 border border-emerald-600/30 mb-5">
           منصة حوكمة شركات متعددة المستأجرين (عزل تام للحسابات والمستندات)
         </Badge>
@@ -58,10 +78,28 @@ export default async function LandingPage() {
         </h2>
         <p className="text-slate-300 max-w-2xl mx-auto leading-8">
           مساحة خاصة ومعزولة لكل شركة لإدارة مستخدميها (أمناء السر، المراجع الداخلي، الرئيس التنفيذي، أعضاء مجلس الإدارة والشركاء)،
-          تسمية الهيئات، عقد الاجتماعات أون لاين، التصويت المرجّح، وإعداد وتوقيع المحاضر من أطرافها داخل المنصة.
+          تسمية الهيئات، عقد الاجتماعات أون لاين، التصويت المرجّح، وإعداد وتوقيع المحاضر والتقارير السنوية داخل المنصة.
         </p>
-        <p className="text-sm text-slate-400 max-w-2xl mx-auto mt-6 bg-white/5 border border-white/10 rounded-xl p-4 leading-7">
-          كل شركة معزولة تماماً ببياناتها ومستخدميها ومستنداتها — لا يوجد أي تداخل بين حسابات الشركات أو وثائقها.
+
+        {/* أزرار الإجراء الرئيسية: التجربة الفورية + الباقات + الدخول */}
+        <div className="flex flex-wrap items-center justify-center gap-3 mt-8">
+          <Link
+            href="/demo"
+            className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm md:text-base px-6 py-3.5 rounded-xl shadow-lg transition"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            جرّب المنصة الآن مجاناً (حساب تجريبي بدون حفظ)
+          </Link>
+          <a
+            href="#plans"
+            className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-sm md:text-base px-6 py-3.5 rounded-xl transition"
+          >
+            <Crown className="h-4 w-4 text-amber-400" />
+            استعراض باقات الشركات
+          </a>
+        </div>
+        <p className="text-xs text-slate-400 mt-3">
+          الحساب التجريبي يتيح لك تجربة التصويت، المحاضر، التوقيع الإلكتروني، التقارير السنوية، والمراسلات فورياً — ولا يحفظ أي بيانات بعد الإغلاق.
         </p>
 
         <div className="grid md:grid-cols-3 gap-4 mt-12 text-right">
@@ -73,13 +111,13 @@ export default async function LandingPage() {
             },
             {
               icon: Users,
-              t: "أدوار حوكمة متكاملة",
-              d: "إنشاء حسابات متعددة لكل شركة: مدير شركة، أمناء سر، مراجع داخلي، رئيس تنفيذي، أعضاء مجلس الإدارة والشركاء.",
+              t: "أدوار حوكمة ومجموعات مستقلة",
+              d: "مجلس الإدارة، جمعية المساهمين/الشركاء، واللجان المنبثقة — ولكل مجموعة أمين سر مستقل ومراسلات داخلية.",
             },
             {
               icon: ShieldCheck,
-              t: "تسمية مجلس الإدارة وجمعية الشركاء",
-              d: "تخصيص الشكل القانوني ومسميات الهيئات وتسمية أعضاء مجلس الإدارة وجمعية الشركاء/المساهمين واللجان.",
+              t: "تقارير سنوية وتسمية للهيئات",
+              d: "تسمية أعضاء المجلس واللجان وإصدار التقارير السنوية بتوصيات مسحوبة من المحاضر وموقّعة من الرئيس.",
             },
             {
               icon: Video,
@@ -94,7 +132,7 @@ export default async function LandingPage() {
             {
               icon: FileSignature,
               t: "إعداد وتوقيع المحاضر إلكترونياً",
-              d: "توليد وتحرير المحاضر من نتائج التصويت وتوقيعها إلكترونياً من جميع الأطراف ببصمة تحقق رقمية وطباعة PDF.",
+              d: "توليد المحاضر من نتائج التصويت وتوقيعها باللمس أو مسح QR الجوال مع حفظ التوقيع وطباعة PDF.",
             },
           ].map((f) => (
             <div key={f.t} className="bg-white/5 border border-white/10 rounded-xl p-5 backdrop-blur">
@@ -104,10 +142,101 @@ export default async function LandingPage() {
             </div>
           ))}
         </div>
+      </section>
 
-        <div className="mt-8 inline-flex items-center gap-2 text-xs text-slate-400 bg-white/5 border border-white/10 rounded-full px-4 py-2">
-          <FolderLock className="h-4 w-4 text-emerald-400" />
-          خزنة مستندات مشفرة ومعزولة لكل شركة — الوصول مقيد بمستخدمي الشركة المصرح لهم فقط
+      {/* قسم باقات الشركات */}
+      <section id="plans" className="max-w-6xl mx-auto px-6 py-14 border-t border-white/10">
+        <div className="text-center max-w-2xl mx-auto mb-10">
+          <Badge className="bg-amber-500/20 text-amber-300 border border-amber-400/30 mb-3">
+            باقات مرنة تناسب جميع أحجام الشركات
+          </Badge>
+          <h2 className="text-3xl md:text-4xl font-extrabold mb-3">باقات الشركات والاشتراكات</h2>
+          <p className="text-sm text-slate-300 leading-7">
+            اختر الباقة المناسبة لحجم شركتك وعدد الأعضاء والمجموعات — جميع الباقات تشمل عزلاً كاملاً للبيانات والمستندات وتوقيعاً إلكترونياً معتمداً.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-6 text-right items-stretch">
+          {COMPANY_PLANS.map((plan) => (
+            <div
+              key={plan.code}
+              className={`rounded-2xl p-6 flex flex-col justify-between border transition ${
+                plan.popular
+                  ? "bg-emerald-950/60 border-emerald-400 shadow-2xl shadow-emerald-950/50 relative"
+                  : "bg-white/5 border-white/15"
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-xl font-extrabold text-white">{plan.nameAr}</h3>
+                  {plan.badge && (
+                    <Badge className={plan.popular ? "bg-emerald-500 text-slate-950 font-extrabold" : "bg-white/15 text-slate-200"}>
+                      {plan.badge}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-slate-300 mb-5 leading-6">{plan.taglineAr}</p>
+
+                <div className="pb-5 mb-5 border-b border-white/10">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-extrabold text-emerald-400">{plan.priceLabel}</span>
+                    <span className="text-xs text-slate-400">/ شهرياً</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">{plan.annualNote}</div>
+                </div>
+
+                {/* ملخص الحدود السريع */}
+                <div className="grid grid-cols-2 gap-2 mb-5 text-[11px]">
+                  <div className="bg-white/5 rounded-lg p-2 border border-white/10">
+                    <span className="text-slate-400 block">المستخدمون</span>
+                    <strong className="text-white">{formatLimit(plan.limits.maxUsers)}</strong>
+                  </div>
+                  <div className="bg-white/5 rounded-lg p-2 border border-white/10">
+                    <span className="text-slate-400 block">المجموعات واللجان</span>
+                    <strong className="text-white">{formatLimit(plan.limits.maxGroups)}</strong>
+                  </div>
+                  <div className="bg-white/5 rounded-lg p-2 border border-white/10">
+                    <span className="text-slate-400 block">الاجتماعات سنوياً</span>
+                    <strong className="text-white">{formatLimit(plan.limits.maxMeetingsPerYear)}</strong>
+                  </div>
+                  <div className="bg-white/5 rounded-lg p-2 border border-white/10">
+                    <span className="text-slate-400 block">المساهمون / الشركاء</span>
+                    <strong className="text-white">{formatLimit(plan.limits.maxShareholders)}</strong>
+                  </div>
+                </div>
+
+                <ul className="space-y-2.5 text-xs text-slate-200 mb-6">
+                  {plan.features.map((feat) => (
+                    <li key={feat} className="flex items-start gap-2 leading-5">
+                      <Check className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-2 pt-3 border-t border-white/10">
+                <Link
+                  href="/demo"
+                  className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-extrabold transition ${
+                    plan.popular
+                      ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                      : "bg-white/10 hover:bg-white/20 text-white"
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  جرّب المنصة مجاناً الآن
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-10 text-center">
+          <div className="inline-flex items-center gap-2 text-xs text-slate-400 bg-white/5 border border-white/10 rounded-full px-4 py-2">
+            <FolderLock className="h-4 w-4 text-emerald-400" />
+            خزنة مستندات مشفرة ومعزولة لكل شركة — الوصول مقيد بمستخدمي الشركة المصرح لهم فقط
+          </div>
         </div>
       </section>
 

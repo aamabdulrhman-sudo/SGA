@@ -7,6 +7,7 @@ import {
   isGroupSecretary,
   logAudit,
 } from "@/lib/auth";
+import { checkCompanyPlanLimit } from "@/lib/plan-limits";
 
 const VALID_GROUP_TYPES = new Set(["BOARD", "SHAREHOLDERS", "PARTNERS", "COMMITTEE", "CUSTOM"]);
 
@@ -82,6 +83,11 @@ export async function POST(req: NextRequest) {
   }
   if (!name?.trim()) {
     return NextResponse.json({ error: "اسم المجموعة مطلوب" }, { status: 400 });
+  }
+
+  const planCheck = await checkCompanyPlanLimit(targetCompanyId, "groups", 1);
+  if (!planCheck.ok) {
+    return NextResponse.json({ error: planCheck.error }, { status: 403 });
   }
 
   const group = await prisma.companyGroup.create({

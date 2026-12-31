@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label, Select } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import LogoAvatar from "@/components/logo-avatar";
+import { COMPANY_PLANS } from "@/lib/plans";
 import { Plus, ImageUp, Trash2, ShieldCheck } from "lucide-react";
 
 export default function AdminCompanyForm() {
@@ -47,6 +48,9 @@ export default function AdminCompanyForm() {
         slug: f.get("slug"),
         crNumber: f.get("crNumber"),
         legalForm: f.get("legalForm"),
+        planCode: f.get("planCode"),
+        planStatus: f.get("planStatus"),
+        planExpiresAt: f.get("planExpiresAt") || undefined,
         themeColor: f.get("themeColor"),
         logoUrl: logoUrl || undefined,
       };
@@ -151,6 +155,31 @@ export default function AdminCompanyForm() {
                 defaultValue="#0F172A"
                 className="w-full h-10 rounded-lg border border-slate-300 cursor-pointer"
               />
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div>
+              <Label>باقة الاشتراك للشركة</Label>
+              <Select name="planCode" defaultValue="BUSINESS">
+                {COMPANY_PLANS.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.nameAr} ({p.priceLabel}/شهرياً)
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>حالة الاشتراك</Label>
+              <Select name="planStatus" defaultValue="ACTIVE">
+                <option value="ACTIVE">نشطة (ACTIVE)</option>
+                <option value="TRIAL">فترة تجربة (TRIAL)</option>
+                <option value="SUSPENDED">موقوفة (SUSPENDED)</option>
+              </Select>
+            </div>
+            <div>
+              <Label>تاريخ انتهاء الباقة (اختياري)</Label>
+              <Input name="planExpiresAt" type="date" dir="ltr" />
             </div>
           </div>
 

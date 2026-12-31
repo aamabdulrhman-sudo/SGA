@@ -17,6 +17,9 @@ model Company {
   legalForm            String               @default("JOINT_STOCK") // JOINT_STOCK | LLC | SIMPLIFIED_JSC | PARTNERSHIP
   boardName            String               @default("مجلس الإدارة")
   assemblyBodyName     String               @default("جمعية المساهمين")
+  planCode             String               @default("BUSINESS") // STARTER | BUSINESS | ENTERPRISE
+  planStatus           String               @default("ACTIVE")   // ACTIVE | TRIAL | SUSPENDED
+  planExpiresAt        DateTime?
   createdAt            DateTime             @default(now())
   users                User[]
   groups               CompanyGroup[]

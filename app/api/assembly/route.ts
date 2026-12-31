@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession, canManageGroup, canManageAssembly, logAudit } from "@/lib/auth";
 import { ASSEMBLY_TYPE_LABEL } from "@/lib/utils";
+import { checkCompanyPlanLimit } from "@/lib/plan-limits";
 
 const VALID_STATUSES = ["DRAFT", "ACTIVE", "CLOSED"];
 const VALID_TYPES = ["ORDINARY", "EXTRAORDINARY", "PARTNERS", "BOARD", "COMMITTEE"];
@@ -50,6 +51,10 @@ export async function POST(req: NextRequest) {
   const company = await prisma.company.findUnique({ where: { id: targetCompanyId } });
   if (!company) {
     return NextResponse.json({ error: "الشركة غير موجودة" }, { status: 404 });
+  }
+  const planCheck = await checkCompanyPlanLimit(targetCompanyId, "meetings", 1);
+  if (!planCheck.ok) {
+    return NextResponse.json({ error: planCheck.error }, { status: 403 });
   }
   const scheduled = new Date(scheduledAt);
   if (isNaN(scheduled.getTime())) {

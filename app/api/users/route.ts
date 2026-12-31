@@ -9,6 +9,7 @@ import {
   logAudit,
 } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/utils";
+import { checkCompanyPlanLimit } from "@/lib/plan-limits";
 import bcrypt from "bcryptjs";
 
 const VALID_COMPANY_ROLE_SET = new Set<string>(COMPANY_USER_ROLES);
@@ -116,6 +117,10 @@ export async function POST(req: NextRequest) {
     const companyExists = await prisma.company.findUnique({ where: { id: targetCompanyId }, select: { id: true } });
     if (!companyExists) {
       return NextResponse.json({ error: "الشركة غير موجودة" }, { status: 404 });
+    }
+    const planCheck = await checkCompanyPlanLimit(targetCompanyId, "users", 1);
+    if (!planCheck.ok) {
+      return NextResponse.json({ error: planCheck.error }, { status: 403 });
     }
   }
 

@@ -4,9 +4,10 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/select";
+import { Label, Select } from "@/components/ui/select";
 import { Dialog } from "@/components/ui/dialog";
 import LogoAvatar from "@/components/logo-avatar";
+import { COMPANY_PLANS } from "@/lib/plans";
 import { Pencil, Trash2, ImageUp, Trash2 as Trash } from "lucide-react";
 
 export type EditableCompany = {
@@ -16,6 +17,9 @@ export type EditableCompany = {
   crNumber: string;
   themeColor: string;
   logoUrl?: string | null;
+  planCode?: string;
+  planStatus?: string;
+  planExpiresAt?: string | null;
 };
 
 export default function AdminCompanyActions({ company }: { company: EditableCompany }) {
@@ -60,6 +64,9 @@ export default function AdminCompanyActions({ company }: { company: EditableComp
           crNumber: f.get("crNumber"),
           themeColor: f.get("themeColor"),
           logoUrl: logoUrl,
+          planCode: f.get("planCode"),
+          planStatus: f.get("planStatus"),
+          planExpiresAt: f.get("planExpiresAt") || "",
         }),
       });
       const data = await res.json();
@@ -164,6 +171,35 @@ export default function AdminCompanyActions({ company }: { company: EditableComp
                 className="w-full h-10 rounded-lg border border-slate-300 cursor-pointer"
               />
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+            <div>
+              <Label>باقة الشركة</Label>
+              <Select name="planCode" defaultValue={company.planCode || "BUSINESS"}>
+                {COMPANY_PLANS.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.nameAr}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>حالة الباقة</Label>
+              <Select name="planStatus" defaultValue={company.planStatus || "ACTIVE"}>
+                <option value="ACTIVE">نشطة</option>
+                <option value="TRIAL">فترة تجربة</option>
+                <option value="SUSPENDED">موقوفة</option>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <Label>تاريخ انتهاء الباقة (اتركه فارغاً للتجديد المفتوح)</Label>
+            <Input
+              name="planExpiresAt"
+              type="date"
+              dir="ltr"
+              defaultValue={company.planExpiresAt ? company.planExpiresAt.slice(0, 10) : ""}
+            />
           </div>
           <p className="text-xs text-slate-500">المعرف (slug) غير قابل للتعديل للحفاظ على روابط البوابة: <span dir="ltr" className="font-semibold">/c/{company.slug}</span></p>
           {error && <p className="text-sm font-semibold text-red-600">{error}</p>}

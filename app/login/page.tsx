@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { ShieldCheck, KeyRound, ArrowRight, UserCog, Smartphone } from "lucide-react";
+import { ShieldCheck, KeyRound, ArrowRight, UserCog, Smartphone, Sparkles } from "lucide-react";
 
 export default function LoginPage() {
   return (
@@ -262,6 +262,18 @@ export function LoginForm({ scopedCompanySlug, companyName }: { scopedCompanySlu
             )}
           </CardContent>
         </Card>
+        {!scopedCompanySlug && (
+          <div className="mt-4 bg-white/5 border border-amber-400/30 rounded-xl p-3.5 text-center space-y-2">
+            <p className="text-xs text-slate-300">تريد تجربة المنصة قبل الاشتراك؟ ادخل الحساب التجريبي الفوري (لا يحفظ أي بيانات)</p>
+            <Link
+              href="/demo"
+              className="inline-flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-4 py-2 rounded-lg transition"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              دخول الحساب التجريبي الآن (بدون حفظ)
+            </Link>
+          </div>
+        )}
         <p className="text-center text-xs text-slate-500 mt-4">
           كل شركة معزولة بالكامل — تُوجه تلقائياً إلى بوابة شركتك بعد الدخول
         </p>

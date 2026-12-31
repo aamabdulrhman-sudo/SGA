@@ -28,6 +28,7 @@ import {
   formatDateAr,
   formatWeight,
 } from "@/lib/utils";
+import { getPlanSpec, PLAN_STATUS_LABEL } from "@/lib/plans";
 import {
   Users,
   CalendarDays,
@@ -80,6 +81,8 @@ type PortalProps = {
     legalForm: string;
     boardName: string;
     assemblyBodyName: string;
+    planCode?: string;
+    planStatus?: string;
   };
   session: {
     userId: string;
@@ -345,6 +348,12 @@ export default function CompanyPortalClient({
                   <h1 className="font-extrabold text-xl">{company.name}</h1>
                   <Badge className="bg-white/15 text-slate-100 text-[11px]">
                     {LEGAL_FORM_LABEL[company.legalForm] || company.legalForm}
+                  </Badge>
+                  <Badge className="bg-amber-500/20 text-amber-200 border border-amber-400/30 text-[11px]">
+                    {getPlanSpec(company.planCode).nameAr}
+                    {company.planStatus && company.planStatus !== "ACTIVE"
+                      ? ` (${PLAN_STATUS_LABEL[company.planStatus] || company.planStatus})`
+                      : ""}
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-300 mt-1">

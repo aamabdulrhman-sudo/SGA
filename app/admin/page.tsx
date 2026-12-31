@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { LEGAL_FORM_LABEL, ROLE_LABEL } from "@/lib/utils";
+import { getPlanSpec, PLAN_STATUS_LABEL } from "@/lib/plans";
 import AdminCompanyForm from "@/components/admin-company-form";
 import AdminCompanyActions from "@/components/admin-company-actions";
 import LogoAvatar from "@/components/logo-avatar";
@@ -96,7 +97,17 @@ export default async function AdminPage() {
                   <div className="flex items-center gap-3">
                     <LogoAvatar logoUrl={c.logoUrl} name={c.name} themeColor={c.themeColor} size={46} />
                     <div>
-                      <CardTitle className="text-base">{c.name}</CardTitle>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <CardTitle className="text-base">{c.name}</CardTitle>
+                        <Badge variant="success" className="text-[10px]">
+                          {getPlanSpec(c.planCode).nameAr}
+                        </Badge>
+                        {c.planStatus !== "ACTIVE" && (
+                          <Badge variant={c.planStatus === "SUSPENDED" ? "danger" : "warning"} className="text-[10px]">
+                            {PLAN_STATUS_LABEL[c.planStatus] || c.planStatus}
+                          </Badge>
+                        )}
+                      </div>
                       <CardDescription>
                         {LEGAL_FORM_LABEL[c.legalForm] || c.legalForm} • س.ت: {c.crNumber} •{" "}
                         <span dir="ltr">/c/{c.slug}</span>
@@ -111,6 +122,9 @@ export default async function AdminPage() {
                       crNumber: c.crNumber,
                       themeColor: c.themeColor,
                       logoUrl: c.logoUrl,
+                      planCode: c.planCode,
+                      planStatus: c.planStatus,
+                      planExpiresAt: c.planExpiresAt ? c.planExpiresAt.toISOString() : null,
                     }}
                   />
                 </div>

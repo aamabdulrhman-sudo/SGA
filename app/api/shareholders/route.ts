@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession, canManageCompany, logAudit } from "@/lib/auth";
+import { checkCompanyPlanLimit } from "@/lib/plan-limits";
 import * as XLSX from "xlsx";
 
 /** Add a shareholder/partner to the company register (strictly company-scoped) */
@@ -20,6 +21,10 @@ export async function POST(req: NextRequest) {
   const company = await prisma.company.findUnique({ where: { id: targetCompanyId } });
   if (!company) {
     return NextResponse.json({ error: "الشركة غير موجودة" }, { status: 404 });
+  }
+  const planCheck = await checkCompanyPlanLimit(targetCompanyId, "shareholders", 1);
+  if (!planCheck.ok) {
+    return NextResponse.json({ error: planCheck.error }, { status: 403 });
   }
   const dup = await prisma.companyShareholder.findFirst({
     where: { companyId: targetCompanyId, nationalId: nationalId.trim() },
